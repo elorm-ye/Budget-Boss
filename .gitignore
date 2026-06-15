@@ -22,3 +22,22 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Flutter/Dart
+budget_boss/build/
+budget_boss/.dart_tool/
+budget_boss/.packages
+budget_boss/.flutter-plugins
+budget_boss/.flutter-plugins-dependencies
+budget_boss/android/.gradle/
+budget_boss/android/.kotlin/
+budget_boss/android/local.properties
+budget_boss/android/key.properties
+budget_boss/android/app/debug/
+budget_boss/android/app/profile/
+budget_boss/android/app/release/
+budget_boss/ios/Pods/
+budget_boss/ios/.symlinks/
+budget_boss/ios/Flutter/Flutter.framework/
+budget_boss/ios/Flutter/Flutter.podspec
+*.iml
