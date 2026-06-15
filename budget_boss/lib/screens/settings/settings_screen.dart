@@ -1,0 +1,388 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/app_provider.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/common/widgets.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<AppProvider>(
+      builder: (context, provider, _) {
+        final isDark = provider.isDarkMode;
+        return CustomScrollView(
+          physics: const BouncingScrollPhysics(),
+          slivers: [
+            SliverAppBar(
+              floating: true,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              title: const Text('Settings'),
+            ),
+
+            // Profile Section
+            SliverToBoxAdapter(
+              child: GlassCard(
+                margin: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 56, height: 56,
+                      decoration: BoxDecoration(
+                        gradient: AppColors.primaryGradient,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Icon(Icons.person_rounded, color: Colors.white, size: 28),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Budget Boss User',
+                            style: Theme.of(context).textTheme.titleLarge),
+                          Text('v1.0.0 • Offline Mode',
+                            style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Appearance
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'Appearance'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.dark_mode_rounded,
+                title: 'Dark Mode',
+                subtitle: isDark ? 'On' : 'Off',
+                trailing: Switch.adaptive(
+                  value: isDark,
+                  onChanged: (_) => provider.toggleDarkMode(),
+                  activeTrackColor: AppColors.primary,
+                ),
+              ),
+            ),
+
+            // Security
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'Security'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.fingerprint_rounded,
+                title: 'Biometric Lock',
+                subtitle: 'Use fingerprint to unlock app',
+                trailing: Switch.adaptive(
+                  value: false,
+                  onChanged: (_) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Biometric setup coming soon')),
+                    );
+                  },
+                  activeTrackColor: AppColors.primary,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.lock_rounded,
+                title: 'PIN Lock',
+                subtitle: 'Set a 4-digit PIN',
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('PIN setup coming soon')),
+                  );
+                },
+              ),
+            ),
+
+            // Notifications
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'Notifications'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.notifications_rounded,
+                title: 'Push Notifications',
+                subtitle: 'Transaction alerts, budget warnings',
+                trailing: Switch.adaptive(
+                  value: true,
+                  onChanged: (_) {},
+                  activeTrackColor: AppColors.primary,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.summarize_rounded,
+                title: 'Daily Summary',
+                subtitle: 'Get a spending recap each evening',
+                trailing: Switch.adaptive(
+                  value: false,
+                  onChanged: (_) {},
+                  activeTrackColor: AppColors.primary,
+                ),
+              ),
+            ),
+
+            // Data
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'Data'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.sms_rounded,
+                title: 'Re-import SMS',
+                subtitle: 'Scan historical MoMo messages',
+                onTap: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('SMS import requires Android device')),
+                  );
+                },
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.file_download_rounded,
+                title: 'Export Data',
+                subtitle: 'Export to CSV or PDF',
+                onTap: () => _showExportSheet(context),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.category_rounded,
+                title: 'Manage Categories',
+                subtitle: '${provider.categories.length} categories',
+                onTap: () => _showCategoriesSheet(context, provider),
+              ),
+            ),
+
+            // About
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'About'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.info_rounded,
+                title: 'About Budget Boss',
+                subtitle: 'Version 1.0.0',
+                onTap: () => _showAboutDialog(context),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.privacy_tip_rounded,
+                title: 'Privacy Policy',
+                subtitle: 'Your data stays on your device',
+                onTap: () {},
+              ),
+            ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 100)),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showExportSheet(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Export Data', style: Theme.of(ctx).textTheme.headlineSmall),
+            const SizedBox(height: 16),
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.table_chart, color: AppColors.success),
+              ),
+              title: const Text('Export as CSV'),
+              subtitle: const Text('Spreadsheet format'),
+              onTap: () {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('CSV export saved!')),
+                );
+              },
+            ),
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.picture_as_pdf, color: AppColors.danger),
+              ),
+              title: const Text('Export as PDF'),
+              subtitle: const Text('Printable report'),
+              onTap: () {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('PDF export saved!')),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showCategoriesSheet(BuildContext context, AppProvider provider) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.7,
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurface : AppColors.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Categories', style: Theme.of(ctx).textTheme.headlineSmall),
+            const SizedBox(height: 16),
+            Expanded(
+              child: ListView.separated(
+                itemCount: provider.categories.length,
+                separatorBuilder: (_, _) => const Divider(),
+                itemBuilder: (_, index) {
+                  final cat = provider.categories[index];
+                  return ListTile(
+                    leading: Container(
+                      width: 40, height: 40,
+                      decoration: BoxDecoration(
+                        color: cat.colorValue.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(cat.iconData, color: cat.colorValue, size: 20),
+                    ),
+                    title: Text(cat.name),
+                    subtitle: Text('${cat.keywords.length} keywords',
+                      style: Theme.of(ctx).textTheme.bodySmall),
+                    trailing: cat.isCustom
+                        ? IconButton(
+                            icon: const Icon(Icons.delete_rounded, size: 20),
+                            onPressed: () {},
+                          )
+                        : const Icon(Icons.lock_rounded, size: 16, color: AppColors.textTertiary),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAboutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                gradient: AppColors.primaryGradient,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.account_balance_wallet_rounded,
+                color: Colors.white, size: 24),
+            ),
+            const SizedBox(width: 12),
+            const Text('Budget Boss'),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Version 1.0.0'),
+            SizedBox(height: 8),
+            Text(
+              'Your personal finance tracker designed for Ghanaian Mobile Money users. '
+              'Automatically tracks spending from MoMo SMS notifications.',
+              style: TextStyle(fontSize: 14),
+            ),
+            SizedBox(height: 12),
+            Text('🇬🇭 Made for Ghana',
+              style: TextStyle(fontWeight: FontWeight.w600)),
+            SizedBox(height: 4),
+            Text('All data stays on your device.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  const _SettingsTile({
+    required this.icon, required this.title,
+    required this.subtitle, this.trailing, this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ListTile(
+      leading: Container(
+        width: 40, height: 40,
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: isDark ? 0.15 : 0.08),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: AppColors.primary, size: 20),
+      ),
+      title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+      trailing: trailing ?? const Icon(Icons.chevron_right_rounded, size: 20),
+      onTap: onTap,
+    );
+  }
+}

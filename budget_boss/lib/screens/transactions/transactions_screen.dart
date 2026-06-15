@@ -1,0 +1,353 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/app_provider.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/common/widgets.dart';
+import '../../models/transaction.dart';
+import 'package:intl/intl.dart';
+
+class TransactionsScreen extends StatefulWidget {
+  const TransactionsScreen({super.key});
+
+  @override
+  State<TransactionsScreen> createState() => _TransactionsScreenState();
+}
+
+class _TransactionsScreenState extends State<TransactionsScreen> {
+  String _searchQuery = '';
+  TransactionType? _typeFilter;
+  String? _categoryFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AppProvider>().loadTransactions();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<AppProvider>(
+      builder: (context, provider, _) {
+        final filtered = _applyFilters(provider.transactions);
+        return CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              floating: true,
+              backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+              title: Text('Transactions'),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.filter_list_rounded),
+                  onPressed: () => _showFilterSheet(context, provider),
+                ),
+              ],
+            ),
+
+            // Search Bar
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextField(
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search transactions...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setState(() => _searchQuery = ''),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+
+            // Type Filter Chips
+            SliverToBoxAdapter(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    _FilterChip(
+                      label: 'All',
+                      isSelected: _typeFilter == null,
+                      onTap: () => setState(() => _typeFilter = null),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Expenses',
+                      isSelected: _typeFilter == TransactionType.debit,
+                      onTap: () => setState(() => _typeFilter = TransactionType.debit),
+                      color: AppColors.debit,
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Income',
+                      isSelected: _typeFilter == TransactionType.credit,
+                      onTap: () => setState(() => _typeFilter = TransactionType.credit),
+                      color: AppColors.credit,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 8)),
+
+            // Transaction List
+            if (filtered.isEmpty)
+              SliverFillRemaining(
+                child: EmptyState(
+                  icon: Icons.receipt_long_rounded,
+                  title: 'No transactions found',
+                  subtitle: _searchQuery.isNotEmpty
+                      ? 'Try a different search term'
+                      : 'Your MoMo transactions will show up here',
+                ),
+              )
+            else
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final t = filtered[index];
+                    final cat = provider.getCategoryById(t.categoryId);
+                    final showDateHeader = index == 0 ||
+                        !_isSameDay(filtered[index - 1].date, t.date);
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (showDateHeader)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                            child: Text(
+                              _formatDateHeader(t.date),
+                              style: Theme.of(context).textTheme.labelMedium,
+                            ),
+                          ),
+                        Dismissible(
+                          key: Key(t.id),
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 20),
+                            color: AppColors.danger.withValues(alpha: 0.1),
+                            child: const Icon(Icons.delete_rounded, color: AppColors.danger),
+                          ),
+                          onDismissed: (_) => provider.deleteTransaction(t.id),
+                          child: TransactionTile(
+                            title: t.merchant,
+                            subtitle: DateFormat('hh:mm a').format(t.date),
+                            amount: t.amount,
+                            isCredit: t.isCredit,
+                            icon: cat?.iconData ?? Icons.circle,
+                            iconColor: cat?.colorValue ?? AppColors.textTertiary,
+                            onTap: () => _showTransactionDetails(context, t, provider),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                  childCount: filtered.length,
+                ),
+              ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 100)),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Transaction> _applyFilters(List<Transaction> transactions) {
+    return transactions.where((t) {
+      if (_typeFilter != null && t.type != _typeFilter) return false;
+      if (_categoryFilter != null && t.categoryId != _categoryFilter) return false;
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        return t.merchant.toLowerCase().contains(q) ||
+            (t.notes?.toLowerCase().contains(q) ?? false);
+      }
+      return true;
+    }).toList();
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  String _formatDateHeader(DateTime date) {
+    final now = DateTime.now();
+    if (_isSameDay(date, now)) return 'Today';
+    if (_isSameDay(date, now.subtract(const Duration(days: 1)))) return 'Yesterday';
+    return DateFormat('EEEE, dd MMM yyyy').format(date);
+  }
+
+  void _showFilterSheet(BuildContext context, AppProvider provider) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurface : AppColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Filter by Category', style: Theme.of(ctx).textTheme.headlineSmall),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8, runSpacing: 8,
+                children: [
+                  GestureDetector(
+                    onTap: () {
+                      setState(() => _categoryFilter = null);
+                      Navigator.pop(ctx);
+                    },
+                    child: Chip(
+                      label: const Text('All'),
+                      backgroundColor: _categoryFilter == null
+                          ? AppColors.primarySurface : null,
+                    ),
+                  ),
+                  ...provider.categories.map((c) => GestureDetector(
+                    onTap: () {
+                      setState(() => _categoryFilter = c.id);
+                      Navigator.pop(ctx);
+                    },
+                    child: Chip(
+                      avatar: Icon(c.iconData, size: 16, color: c.colorValue),
+                      label: Text(c.name),
+                      backgroundColor: _categoryFilter == c.id
+                          ? c.colorValue.withValues(alpha: 0.15) : null,
+                    ),
+                  )),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showTransactionDetails(BuildContext context, Transaction t, AppProvider provider) {
+    final cat = provider.getCategoryById(t.categoryId);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkSurface : AppColors.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56, height: 56,
+                decoration: BoxDecoration(
+                  color: (cat?.colorValue ?? AppColors.primary).withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(cat?.iconData ?? Icons.circle,
+                  color: cat?.colorValue ?? AppColors.primary, size: 28),
+              ),
+              const SizedBox(height: 12),
+              Text(t.merchant, style: Theme.of(ctx).textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              Text(
+                '${t.isCredit ? '+' : '-'} GH₵${t.amount.toStringAsFixed(2)}',
+                style: TextStyle(
+                  fontSize: 28, fontWeight: FontWeight.w700,
+                  color: t.isCredit ? AppColors.credit : AppColors.debit,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _DetailRow('Date', DateFormat('dd MMM yyyy, hh:mm a').format(t.date)),
+              _DetailRow('Category', cat?.name ?? 'Unknown'),
+              _DetailRow('Type', t.isCredit ? 'Income' : 'Expense'),
+              if (t.balance != null)
+                _DetailRow('Balance After', 'GH₵${t.balance!.toStringAsFixed(2)}'),
+              if (t.provider != MomoProvider.unknown)
+                _DetailRow('Provider', t.provider.name.toUpperCase()),
+              if (t.isManual)
+                _DetailRow('Source', 'Manual Entry'),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+  final Color? color;
+
+  const _FilterChip({
+    required this.label, required this.isSelected,
+    required this.onTap, this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? AppColors.primary;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? c.withValues(alpha: 0.15) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? c : AppColors.border,
+          ),
+        ),
+        child: Text(label,
+          style: TextStyle(
+            color: isSelected ? c : AppColors.textSecondary,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+            fontSize: 13,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _DetailRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          Text(value, style: Theme.of(context).textTheme.titleMedium),
+        ],
+      ),
+    );
+  }
+}

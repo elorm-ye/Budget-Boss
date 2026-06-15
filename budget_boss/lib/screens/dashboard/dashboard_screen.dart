@@ -1,0 +1,502 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/app_provider.dart';
+import '../../core/theme/app_theme.dart';
+import '../../widgets/common/widgets.dart';
+import '../../models/transaction.dart';
+import '../settings/settings_screen.dart';
+import 'package:intl/intl.dart';
+
+class DashboardScreen extends StatelessWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<AppProvider>(
+      builder: (context, provider, _) {
+        if (provider.isLoading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return RefreshIndicator(
+          onRefresh: provider.refreshDashboard,
+          color: AppColors.primary,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
+              SliverAppBar(
+                floating: true,
+                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Budget Boss',
+                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(_getGreeting(),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                actions: [
+                  IconButton(
+                    icon: Icon(
+                      provider.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                    ),
+                    onPressed: provider.toggleDarkMode,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.settings_rounded),
+                    onPressed: () {
+                      Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => Scaffold(
+                          body: const SettingsScreen(),
+                          appBar: AppBar(
+                            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                            elevation: 0,
+                          ),
+                        )),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+
+              // Balance Card
+              SliverToBoxAdapter(
+                child: BalanceCard(
+                  balance: provider.currentBalance,
+                  spending: provider.totalSpendingThisMonth,
+                  income: provider.totalIncomeThisMonth,
+                ),
+              ),
+
+              // Quick Actions
+              SliverToBoxAdapter(
+                child: _QuickActions(),
+              ),
+
+              // Budget Overview
+              if (provider.budgets.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _BudgetOverview(budgets: provider.budgets, provider: provider),
+                ),
+
+              // Goals Progress
+              if (provider.goals.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _GoalsPreview(goals: provider.goals),
+                ),
+
+              // Recent Transactions
+              SliverToBoxAdapter(
+                child: SectionHeader(
+                  title: 'Recent Transactions',
+                  actionText: 'See All',
+                  onAction: () {
+                    // Navigate to transactions tab
+                  },
+                ),
+              ),
+              if (provider.recentTransactions.isEmpty)
+                SliverToBoxAdapter(
+                  child: EmptyState(
+                    icon: Icons.receipt_long_rounded,
+                    title: 'No transactions yet',
+                    subtitle: 'Your MoMo transactions will appear here automatically',
+                  ),
+                )
+              else
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final t = provider.recentTransactions[index];
+                      final cat = provider.getCategoryById(t.categoryId);
+                      return TransactionTile(
+                        title: t.merchant,
+                        subtitle: DateFormat('dd MMM, hh:mm a').format(t.date),
+                        amount: t.amount,
+                        isCredit: t.isCredit,
+                        icon: cat?.iconData ?? Icons.circle,
+                        iconColor: cat?.colorValue ?? AppColors.textTertiary,
+                      );
+                    },
+                    childCount: provider.recentTransactions.length,
+                  ),
+                ),
+
+              const SliverToBoxAdapter(child: SizedBox(height: 100)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _getGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  }
+}
+
+class _QuickActions extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          _ActionButton(
+            icon: Icons.add_rounded,
+            label: 'Add',
+            color: AppColors.primary,
+            onTap: () => _showAddTransactionSheet(context),
+          ),
+          const SizedBox(width: 12),
+          _ActionButton(
+            icon: Icons.pie_chart_rounded,
+            label: 'Reports',
+            color: AppColors.info,
+            onTap: () {},
+          ),
+          const SizedBox(width: 12),
+          _ActionButton(
+            icon: Icons.savings_rounded,
+            label: 'Goals',
+            color: AppColors.secondary,
+            onTap: () {},
+          ),
+          const SizedBox(width: 12),
+          _ActionButton(
+            icon: Icons.file_download_outlined,
+            label: 'Export',
+            color: const Color(0xFF9B59B6),
+            onTap: () {},
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddTransactionSheet(BuildContext context) {
+    final provider = context.read<AppProvider>();
+    final amountController = TextEditingController();
+    final merchantController = TextEditingController();
+    String? selectedCategory;
+    TransactionType selectedType = TransactionType.debit;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          return Container(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurface : AppColors.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40, height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.textTertiary,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Add Transaction',
+                    style: Theme.of(ctx).textTheme.headlineSmall),
+                  const SizedBox(height: 20),
+
+                  // Type toggle
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => selectedType = TransactionType.debit),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            decoration: BoxDecoration(
+                              color: selectedType == TransactionType.debit
+                                  ? AppColors.debit.withValues(alpha: 0.1)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selectedType == TransactionType.debit
+                                    ? AppColors.debit : AppColors.border,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text('Expense',
+                                style: TextStyle(
+                                  color: selectedType == TransactionType.debit
+                                      ? AppColors.debit : AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => selectedType = TransactionType.credit),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            decoration: BoxDecoration(
+                              color: selectedType == TransactionType.credit
+                                  ? AppColors.credit.withValues(alpha: 0.1)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selectedType == TransactionType.credit
+                                    ? AppColors.credit : AppColors.border,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text('Income',
+                                style: TextStyle(
+                                  color: selectedType == TransactionType.credit
+                                      ? AppColors.credit : AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  TextField(
+                    controller: amountController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Amount (GH₵)',
+                      prefixText: 'GH₵ ',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: merchantController,
+                    decoration: const InputDecoration(
+                      labelText: 'Merchant / Description',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCategory,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: provider.categories.map((c) {
+                      return DropdownMenuItem(
+                        value: c.id,
+                        child: Row(
+                          children: [
+                            Icon(c.iconData, size: 20, color: c.colorValue),
+                            const SizedBox(width: 8),
+                            Text(c.name),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (v) => setState(() => selectedCategory = v),
+                  ),
+                  const SizedBox(height: 24),
+
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final amount = double.tryParse(amountController.text);
+                        if (amount == null || merchantController.text.isEmpty || selectedCategory == null) return;
+                        await provider.addManualTransaction(
+                          amount: amount,
+                          type: selectedType,
+                          categoryId: selectedCategory!,
+                          merchant: merchantController.text,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: const Text('Add Transaction'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _ActionButton({
+    required this.icon, required this.label,
+    required this.color, required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: isDark ? 0.15 : 0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: color.withValues(alpha: 0.2)),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: color, size: 24),
+              const SizedBox(height: 6),
+              Text(label,
+                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BudgetOverview extends StatelessWidget {
+  final List budgets;
+  final AppProvider provider;
+
+  const _BudgetOverview({required this.budgets, required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SectionHeader(title: 'Budget Status', actionText: 'Manage'),
+        ...budgets.take(3).map((b) {
+          final cat = provider.getCategoryById(b.categoryId);
+          return GlassCard(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(cat?.iconData ?? Icons.circle,
+                      color: cat?.colorValue ?? AppColors.textTertiary, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(cat?.name ?? 'Budget',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    ),
+                    Text(
+                      'GH₵${b.spent.toStringAsFixed(0)} / ${b.amount.toStringAsFixed(0)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                BudgetProgressBar(percent: b.percentUsed),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _GoalsPreview extends StatelessWidget {
+  final List goals;
+
+  const _GoalsPreview({required this.goals});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SectionHeader(title: 'Savings Goals', actionText: 'View All'),
+        SizedBox(
+          height: 130,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: goals.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final g = goals[index];
+              return Container(
+                width: 160,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(g.color).withValues(alpha: 0.15),
+                      Color(g.color).withValues(alpha: 0.05),
+                    ],
+                  ),
+                  border: Border.all(color: Color(g.color).withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(g.emoji ?? '🎯', style: const TextStyle(fontSize: 24)),
+                    const SizedBox(height: 6),
+                    Text(g.name,
+                      style: Theme.of(context).textTheme.titleSmall,
+                      overflow: TextOverflow.ellipsis),
+                    const Spacer(),
+                    BudgetProgressBar(
+                      percent: g.progress,
+                      color: Color(g.color),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${g.percentComplete}%',
+                      style: TextStyle(
+                        color: Color(g.color),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,78 @@
+name: budget_boss
+description: "Personal Finance Tracker for Ghanaian Mobile Money users"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  provider: ^6.1.5
+
+  # Local Database
+  sqflite: ^2.4.2
+  path: ^1.9.1
+
+  # Local Storage
+  shared_preferences: ^2.5.3
+
+  # SMS Handling
+  another_telephony: ^0.4.1
+
+  # Charts
+  fl_chart: ^0.70.2
+
+  # UI Components
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.1.0
+  shimmer: ^3.0.0
+  lottie: ^3.3.1
+  animated_text_kit: ^4.2.3
+
+  # Navigation
+  go_router: ^14.8.1
+
+  # Date/Time
+  intl: ^0.20.2
+
+  # File Export
+  csv: ^6.0.0
+  pdf: ^3.12.0
+  printing: ^5.14.2
+  path_provider: ^2.1.5
+  share_plus: ^10.1.4
+
+  # Security
+  local_auth: ^2.3.0
+  flutter_secure_storage: ^9.2.4
+
+  # Image Picker (receipts)
+  image_picker: ^1.1.2
+
+  # Notifications
+  flutter_local_notifications: ^18.0.1
+
+  # UUID
+  uuid: ^4.5.1
+
+  # Permission handling
+  permission_handler: ^11.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+
