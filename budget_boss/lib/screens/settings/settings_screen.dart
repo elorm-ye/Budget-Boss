@@ -21,7 +21,7 @@ class SettingsScreen extends StatelessWidget {
               title: const Text('Settings'),
             ),
 
-            // Profile Section
+            
             SliverToBoxAdapter(
               child: GlassCard(
                 margin: const EdgeInsets.all(16),
@@ -53,7 +53,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
-            // Appearance
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Appearance'),
             ),
@@ -70,7 +70,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
-            // Security
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Security'),
             ),
@@ -103,7 +103,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
-            // Notifications
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Notifications'),
             ),
@@ -132,7 +132,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
-            // Data
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Data'),
             ),
@@ -165,7 +165,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
 
-            // About
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'About'),
             ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants/category_constants.dart';
 
-/// Category model for transaction classification
+
 class Category {
   final String id;
   final String name;

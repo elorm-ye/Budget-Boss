@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Default categories with icons and colors for auto-categorization
+
 class CategoryConstants {
   CategoryConstants._();
 
@@ -79,7 +79,7 @@ class CategoryConstants {
     },
   ];
 
-  /// Map icon string names to IconData
+
   static IconData getIcon(String iconName) {
     switch (iconName) {
       case 'restaurant':

@@ -7,13 +7,12 @@ import '../services/database_service.dart';
 import '../services/sms_parser_service.dart';
 import '../services/categorization_service.dart';
 
-/// Main application state provider
+
 class AppProvider extends ChangeNotifier {
   final DatabaseService _db = DatabaseService();
   final SmsParserService _parser = SmsParserService.instance;
   final CategorizationService _categorizer = CategorizationService.instance;
 
-  // State
   List<Transaction> _transactions = [];
   List<Transaction> _recentTransactions = [];
   List<Budget> _budgets = [];
@@ -26,7 +25,7 @@ class AppProvider extends ChangeNotifier {
   bool _isLoading = true;
   bool _isDarkMode = false;
 
-  // Getters
+
   List<Transaction> get transactions => _transactions;
   List<Transaction> get recentTransactions => _recentTransactions;
   List<Budget> get budgets => _budgets;
@@ -40,7 +39,7 @@ class AppProvider extends ChangeNotifier {
   bool get isDarkMode => _isDarkMode;
   double get netThisMonth => _totalIncomeThisMonth - _totalSpendingThisMonth;
 
-  /// Initialize app state
+
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
@@ -53,7 +52,6 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Refresh dashboard data
   Future<void> refreshDashboard() async {
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1);
@@ -70,7 +68,6 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ════════ TRANSACTIONS ════════
 
   Future<List<Transaction>> loadTransactions({
     int? limit, int? offset, String? categoryId,
@@ -117,7 +114,6 @@ class AppProvider extends ChangeNotifier {
     await refreshDashboard();
   }
 
-  /// Process a raw SMS and create a transaction
   Future<Transaction?> processSms(String body, String sender, {DateTime? timestamp}) async {
     if (!_parser.isMomoSms(sender)) return null;
 
@@ -146,7 +142,6 @@ class AppProvider extends ChangeNotifier {
     return transaction;
   }
 
-  // ════════ BUDGETS ════════
 
   Future<void> addBudget(Budget budget) async {
     await _db.insertBudget(budget);
@@ -167,7 +162,6 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ════════ SAVINGS GOALS ════════
 
   Future<void> addGoal(SavingsGoal goal) async {
     await _db.insertSavingsGoal(goal);
@@ -193,7 +187,7 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ════════ CATEGORIES ════════
+
 
   Future<void> addCategory(Category category) async {
     await _db.insertCategory(category);
@@ -207,7 +201,7 @@ class AppProvider extends ChangeNotifier {
     catch (_) { return null; }
   }
 
-  // ════════ ANALYTICS ════════
+
 
   Future<Map<String, double>> getSpendingByCategory({DateTime? start, DateTime? end}) async {
     return _db.getSpendingByCategory(startDate: start, endDate: end);
@@ -226,7 +220,7 @@ class AppProvider extends ChangeNotifier {
     );
   }
 
-  // ════════ THEME ════════
+
 
   void toggleDarkMode() {
     _isDarkMode = !_isDarkMode;

@@ -15,13 +15,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   final _pages = const [
     _OnboardingPage(
-      emoji: '📱',
+      icon: Icons.phone_iphone_rounded,
       title: 'Welcome to\nBudget Boss',
       subtitle: 'Your personal finance tracker designed for Ghanaian Mobile Money users.',
       gradient: AppColors.heroGradient,
     ),
     _OnboardingPage(
-      emoji: '💬',
+      icon: Icons.sms_rounded,
       title: 'Automatic SMS\nTracking',
       subtitle: 'We read your MoMo messages to automatically record transactions. No manual entry needed!',
       gradient: LinearGradient(
@@ -31,7 +31,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     ),
     _OnboardingPage(
-      emoji: '📊',
+      icon: Icons.insights_rounded,
       title: 'Smart Budgets\n& Insights',
       subtitle: 'Set spending limits, track savings goals, and get intelligent insights about your finances.',
       gradient: LinearGradient(
@@ -41,7 +41,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ),
     ),
     _OnboardingPage(
-      emoji: '🔒',
+      icon: Icons.lock_rounded,
       title: 'Your Data\nStays Private',
       subtitle: 'All data is stored locally on your device. We never share your financial information.',
       gradient: LinearGradient(
@@ -80,7 +80,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   children: [
-                    // Page indicators
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: List.generate(_pages.length, (i) {
@@ -100,7 +99,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     const SizedBox(height: 32),
 
-                    // Action buttons
                     if (_currentPage == _pages.length - 1)
                       SizedBox(
                         width: double.infinity,
@@ -160,13 +158,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 }
 
 class _OnboardingPage extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String title;
   final String subtitle;
   final Gradient gradient;
 
   const _OnboardingPage({
-    required this.emoji,
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.gradient,
@@ -183,7 +181,6 @@ class _OnboardingPage extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Spacer(flex: 2),
-              // Emoji with glow effect
               Container(
                 width: 120,
                 height: 120,
@@ -199,7 +196,7 @@ class _OnboardingPage extends StatelessWidget {
                   ],
                 ),
                 child: Center(
-                  child: Text(emoji, style: const TextStyle(fontSize: 56)),
+                  child: Icon(icon, size: 56, color: Colors.white),
                 ),
               ),
               const SizedBox(height: 40),

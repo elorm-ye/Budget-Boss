@@ -1,4 +1,4 @@
-/// Savings goal model — tracks progress towards financial targets
+
 class SavingsGoal {
   final String id;
   final String name;

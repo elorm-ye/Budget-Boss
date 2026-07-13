@@ -1,10 +1,8 @@
-/// Transaction types
+
 enum TransactionType { credit, debit }
 
-/// MoMo provider
 enum MomoProvider { mtn, vodafone, airtelTigo, unknown }
 
-/// Transaction model — core entity for all financial transactions
 class Transaction {
   final String id;
   final double amount;

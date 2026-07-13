@@ -28,12 +28,12 @@ class BudgetsScreen extends StatelessWidget {
               ],
             ),
 
-            // Monthly Summary Card
+            
             SliverToBoxAdapter(
               child: _MonthlySummaryCard(provider: provider),
             ),
 
-            // Active Budgets
+            
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Active Budgets'),
             ),

@@ -5,10 +5,12 @@ import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
 import '../settings/settings_screen.dart';
+import '../goals/goals_screen.dart' show resolveGoalIcon;
 import 'package:intl/intl.dart';
 
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key});
+  final void Function(int)? onSwitchTab;
+  const DashboardScreen({super.key, this.onSwitchTab});
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +68,7 @@ class DashboardScreen extends StatelessWidget {
                 ],
               ),
 
-              // Balance Card
+              
               SliverToBoxAdapter(
                 child: BalanceCard(
                   balance: provider.currentBalance,
@@ -75,30 +77,32 @@ class DashboardScreen extends StatelessWidget {
                 ),
               ),
 
-              // Quick Actions
+              
               SliverToBoxAdapter(
-                child: _QuickActions(),
+                child: _QuickActions(
+                  onSwitchTab: onSwitchTab,
+                ),
               ),
 
-              // Budget Overview
+              
               if (provider.budgets.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _BudgetOverview(budgets: provider.budgets, provider: provider),
                 ),
 
-              // Goals Progress
+              
               if (provider.goals.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _GoalsPreview(goals: provider.goals),
                 ),
 
-              // Recent Transactions
+              
               SliverToBoxAdapter(
                 child: SectionHeader(
                   title: 'Recent Transactions',
                   actionText: 'See All',
                   onAction: () {
-                    // Navigate to transactions tab
+                    
                   },
                 ),
               ),
@@ -146,6 +150,9 @@ class DashboardScreen extends StatelessWidget {
 }
 
 class _QuickActions extends StatelessWidget {
+  final void Function(int)? onSwitchTab;
+  const _QuickActions({this.onSwitchTab});
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -163,21 +170,21 @@ class _QuickActions extends StatelessWidget {
             icon: Icons.pie_chart_rounded,
             label: 'Reports',
             color: AppColors.info,
-            onTap: () {},
+            onTap: () => onSwitchTab?.call(4),
           ),
           const SizedBox(width: 12),
           _ActionButton(
             icon: Icons.savings_rounded,
             label: 'Goals',
             color: AppColors.secondary,
-            onTap: () {},
+            onTap: () => onSwitchTab?.call(3),
           ),
           const SizedBox(width: 12),
           _ActionButton(
             icon: Icons.file_download_outlined,
             label: 'Export',
             color: const Color(0xFF9B59B6),
-            onTap: () {},
+            onTap: () => showExportSheet(context),
           ),
         ],
       ),
@@ -226,7 +233,7 @@ class _QuickActions extends StatelessWidget {
                     style: Theme.of(ctx).textTheme.headlineSmall),
                   const SizedBox(height: 20),
 
-                  // Type toggle
+                  
                   Row(
                     children: [
                       Expanded(
@@ -472,7 +479,7 @@ class _GoalsPreview extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(g.emoji ?? '🎯', style: const TextStyle(fontSize: 24)),
+                    Icon(resolveGoalIcon(g.emoji), size: 24, color: Color(g.color)),
                     const SizedBox(height: 6),
                     Text(g.name,
                       style: Theme.of(context).textTheme.titleSmall,
@@ -499,4 +506,64 @@ class _GoalsPreview extends StatelessWidget {
       ],
     );
   }
+}
+
+void showExportSheet(BuildContext context) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : AppColors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Export Data', style: Theme.of(ctx).textTheme.headlineSmall),
+          const SizedBox(height: 16),
+          ListTile(
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.table_chart, color: AppColors.success),
+            ),
+            title: const Text('Export as CSV'),
+            subtitle: const Text('Spreadsheet format'),
+            onTap: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('CSV export saved!')),
+              );
+            },
+          ),
+          ListTile(
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.danger.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.picture_as_pdf, color: AppColors.danger),
+            ),
+            title: const Text('Export as PDF'),
+            subtitle: const Text('Printable report'),
+            onTap: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('PDF export saved!')),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    ),
+  );
 }

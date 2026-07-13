@@ -1,35 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Budget Boss Color Palette — Premium Ghana-inspired design system
+
 class AppColors {
   AppColors._();
 
-  // Primary Palette — Deep teal/emerald inspired by Ghanaian kente green
+
   static const Color primary = Color(0xFF0A8754);
   static const Color primaryLight = Color(0xFF2ECC71);
   static const Color primaryDark = Color(0xFF065535);
   static const Color primarySurface = Color(0xFFE8F8F0);
 
-  // Secondary — Rich gold inspired by Ghana's golden heritage
   static const Color secondary = Color(0xFFD4A843);
   static const Color secondaryLight = Color(0xFFFFD700);
   static const Color secondaryDark = Color(0xFFA67C00);
 
-  // Accent — Warm coral for highlights
   static const Color accent = Color(0xFFFF6B6B);
 
-  // Semantic Colors
+  
   static const Color success = Color(0xFF4CAF50);
   static const Color warning = Color(0xFFFF9800);
   static const Color danger = Color(0xFFF44336);
   static const Color info = Color(0xFF2196F3);
 
-  // Credit/Debit
+  
   static const Color credit = Color(0xFF2ECC71);
   static const Color debit = Color(0xFFE74C3C);
 
-  // Neutral Palette
+  
   static const Color background = Color(0xFFF7F8FC);
   static const Color surface = Color(0xFFFFFFFF);
   static const Color surfaceVariant = Color(0xFFF0F2F8);
@@ -39,7 +37,7 @@ class AppColors {
   static const Color border = Color(0xFFE5E7EB);
   static const Color divider = Color(0xFFF3F4F6);
 
-  // Dark Mode
+  
   static const Color darkBackground = Color(0xFF0F1119);
   static const Color darkSurface = Color(0xFF1A1D2E);
   static const Color darkSurfaceVariant = Color(0xFF252840);
@@ -47,7 +45,7 @@ class AppColors {
   static const Color darkTextSecondary = Color(0xFF9CA3AF);
   static const Color darkBorder = Color(0xFF2D3154);
 
-  // Gradients
+  
   static const LinearGradient primaryGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -74,7 +72,7 @@ class AppColors {
   );
 }
 
-/// Application Theme Data
+
 class AppTheme {
   AppTheme._();
 

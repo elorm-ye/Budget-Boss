@@ -7,7 +7,6 @@ import '../models/savings_goal.dart';
 import '../models/category.dart';
 import '../core/constants/category_constants.dart';
 
-/// Local SQLite database service — offline-first data persistence
 class DatabaseService {
   static final DatabaseService _instance = DatabaseService._internal();
   factory DatabaseService() => _instance;
@@ -94,13 +93,12 @@ class DatabaseService {
       )
     ''');
 
-    // Create indexes for performance
     await db.execute('CREATE INDEX idx_transactions_date ON transactions(date)');
     await db.execute('CREATE INDEX idx_transactions_category ON transactions(categoryId)');
     await db.execute('CREATE INDEX idx_transactions_type ON transactions(type)');
     await db.execute('CREATE INDEX idx_budgets_category ON budgets(categoryId)');
 
-    // Seed default categories
+
     await _seedCategories(db);
   }
 
@@ -118,7 +116,6 @@ class DatabaseService {
     }
   }
 
-  //  CATEGORY OPERATIONS
 
   Future<List<Category>> getCategories() async {
     final db = await database;
@@ -144,9 +141,6 @@ class DatabaseService {
     await db.delete('categories', where: 'id = ?', whereArgs: [id]);
   }
 
-  // ═══════════════════════════════════════════
-  //  TRANSACTION OPERATIONS
-  // ═══════════════════════════════════════════
 
   Future<void> insertTransaction(Transaction transaction) async {
     final db = await database;
@@ -233,7 +227,6 @@ class DatabaseService {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
-  /// Check for duplicate SMS to avoid re-importing
   Future<bool> isDuplicate(String rawSms) async {
     final db = await database;
     final result = await db.query(
@@ -245,9 +238,6 @@ class DatabaseService {
     return result.isNotEmpty;
   }
 
-  // ═══════════════════════════════════════════
-  //  ANALYTICS QUERIES
-  // ═══════════════════════════════════════════
 
   Future<double> getTotalSpending({DateTime? startDate, DateTime? endDate}) async {
     final db = await database;
@@ -375,9 +365,6 @@ class DatabaseService {
     return (result.first['balance'] as num?)?.toDouble();
   }
 
-  // ═══════════════════════════════════════════
-  //  BUDGET OPERATIONS
-  // ═══════════════════════════════════════════
 
   Future<void> insertBudget(Budget budget) async {
     final db = await database;
@@ -412,7 +399,7 @@ class DatabaseService {
     );
   }
 
-  /// Recalculate budget spending from actual transactions
+
   Future<void> recalculateBudgetSpending() async {
     final db = await database;
     final budgets = await getBudgets(activeOnly: true);
@@ -431,9 +418,6 @@ class DatabaseService {
     }
   }
 
-  // ═══════════════════════════════════════════
-  //  SAVINGS GOAL OPERATIONS
-  // ═══════════════════════════════════════════
 
   Future<void> insertSavingsGoal(SavingsGoal goal) async {
     final db = await database;
@@ -466,9 +450,7 @@ class DatabaseService {
     );
   }
 
-  // ═══════════════════════════════════════════
-  //  UTILITY
-  // ═══════════════════════════════════════════
+
 
   String generateId() => _uuid.v4();
 

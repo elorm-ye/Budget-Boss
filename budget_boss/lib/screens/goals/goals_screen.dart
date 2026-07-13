@@ -6,6 +6,24 @@ import '../../widgets/common/widgets.dart';
 import '../../models/savings_goal.dart';
 import 'package:intl/intl.dart';
 
+
+const Map<String, IconData> goalIcons = {
+  'target': Icons.track_changes_rounded,
+  'home': Icons.home_rounded,
+  'car': Icons.directions_car_rounded,
+  'phone': Icons.phone_iphone_rounded,
+  'travel': Icons.flight_rounded,
+  'education': Icons.school_rounded,
+  'ring': Icons.diamond_rounded,
+  'shopping': Icons.shopping_bag_rounded,
+  'money': Icons.account_balance_wallet_rounded,
+  'health': Icons.local_hospital_rounded,
+};
+
+
+IconData resolveGoalIcon(String? key) =>
+    goalIcons[key] ?? Icons.track_changes_rounded;
+
 class GoalsScreen extends StatelessWidget {
   const GoalsScreen({super.key});
 
@@ -28,7 +46,7 @@ class GoalsScreen extends StatelessWidget {
               ],
             ),
 
-            // Total Savings Summary
+            
             SliverToBoxAdapter(
               child: _TotalSavingsCard(goals: provider.goals),
             ),
@@ -69,10 +87,8 @@ class GoalsScreen extends StatelessWidget {
   void _showCreateGoalSheet(BuildContext context, AppProvider provider) {
     final nameController = TextEditingController();
     final amountController = TextEditingController();
-    String selectedEmoji = '🎯';
+    String selectedIcon = 'target';
     DateTime? deadline;
-
-    final emojis = ['🎯', '🏠', '🚗', '📱', '✈️', '🎓', '💍', '🛍️', '💰', '🏥'];
 
     showModalBottomSheet(
       context: context,
@@ -106,25 +122,33 @@ class GoalsScreen extends StatelessWidget {
                   Text('New Savings Goal', style: Theme.of(ctx).textTheme.headlineSmall),
                   const SizedBox(height: 20),
 
-                  // Emoji picker
+                  // Icon picker
                   Text('Choose an icon', style: Theme.of(ctx).textTheme.titleSmall),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
-                    children: emojis.map((e) => GestureDetector(
-                      onTap: () => setState(() => selectedEmoji = e),
+                    children: goalIcons.entries.map((entry) => GestureDetector(
+                      onTap: () => setState(() => selectedIcon = entry.key),
                       child: Container(
                         width: 44, height: 44,
                         decoration: BoxDecoration(
-                          color: selectedEmoji == e
+                          color: selectedIcon == entry.key
                               ? AppColors.primary.withValues(alpha: 0.15) : null,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: selectedEmoji == e
+                            color: selectedIcon == entry.key
                                 ? AppColors.primary : AppColors.border,
                           ),
                         ),
-                        child: Center(child: Text(e, style: const TextStyle(fontSize: 20))),
+                        child: Center(
+                          child: Icon(
+                            entry.value,
+                            size: 22,
+                            color: selectedIcon == entry.key
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                          ),
+                        ),
                       ),
                     )).toList(),
                   ),
@@ -145,7 +169,7 @@ class GoalsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
 
-                  // Deadline picker
+                  
                   GestureDetector(
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -184,7 +208,7 @@ class GoalsScreen extends StatelessWidget {
                           targetAmount: amount,
                           deadline: deadline,
                           createdDate: DateTime.now(),
-                          emoji: selectedEmoji,
+                          emoji: selectedIcon,
                         );
                         await provider.addGoal(goal);
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -222,8 +246,17 @@ class GoalsScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('${goal.emoji ?? '🎯'} ${goal.name}',
-                  style: Theme.of(ctx).textTheme.headlineSmall),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(resolveGoalIcon(goal.emoji), size: 24),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(goal.name,
+                        style: Theme.of(ctx).textTheme.headlineSmall),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 Text('GH₵${goal.remaining.toStringAsFixed(2)} remaining',
                   style: Theme.of(ctx).textTheme.bodySmall),
@@ -335,7 +368,7 @@ class _GoalCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(goal.emoji ?? '🎯', style: const TextStyle(fontSize: 28)),
+              Icon(resolveGoalIcon(goal.emoji), size: 28, color: Color(goal.color)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -361,8 +394,15 @@ class _GoalCard extends StatelessWidget {
                     color: AppColors.success.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('✅ Done',
-                    style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.check_circle_rounded, size: 14, color: AppColors.success),
+                      SizedBox(width: 4),
+                      Text('Done',
+                        style: TextStyle(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
                 )
               else
                 PopupMenuButton(
@@ -422,9 +462,17 @@ class _GoalCard extends StatelessWidget {
                 color: (isDark ? AppColors.darkSurfaceVariant : AppColors.surfaceVariant),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(
-                '💡 Save GH₵${goal.dailySavingsNeeded!.toStringAsFixed(2)}/day to reach your goal',
-                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              child: Row(
+                children: [
+                  const Icon(Icons.lightbulb_outline_rounded, size: 14, color: AppColors.textSecondary),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Save GH₵${goal.dailySavingsNeeded!.toStringAsFixed(2)}/day to reach your goal',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

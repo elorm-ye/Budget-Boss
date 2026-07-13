@@ -1,7 +1,6 @@
 import '../models/transaction.dart';
 import '../core/constants/app_constants.dart';
 
-/// SMS Parsing Engine for Ghanaian MoMo providers
 class SmsParserService {
   SmsParserService._();
   static final SmsParserService instance = SmsParserService._();

@@ -1,7 +1,6 @@
-/// Budget period type
+
 enum BudgetPeriod { weekly, monthly }
 
-/// Budget model — tracks spending limits per category
 class Budget {
   final String id;
   final String categoryId;

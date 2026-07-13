@@ -31,7 +31,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               title: const Text('Analytics'),
             ),
 
-            // Period Selector
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -50,22 +49,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ),
             ),
 
-            // Income vs Expenses Summary
+            
             SliverToBoxAdapter(
               child: _IncomeVsExpenseCard(provider: provider),
             ),
 
-            // Spending by Category Pie Chart
+            
             SliverToBoxAdapter(
               child: _SpendingPieChart(provider: provider),
             ),
 
-            // Top Merchants
+            
             SliverToBoxAdapter(
               child: _TopMerchantsCard(provider: provider),
             ),
 
-            // Smart Insights
+            
             SliverToBoxAdapter(
               child: _InsightsCard(provider: provider),
             ),
@@ -424,11 +423,11 @@ class _InsightsCard extends StatelessWidget {
     if (spending > 0 && income > 0) {
       final savingsRate = ((income - spending) / income * 100).toInt();
       if (savingsRate > 20) {
-        insights.add({'emoji': '🎉', 'text': 'Great job! You\'re saving $savingsRate% of your income this month.'});
+        insights.add({'text': 'Great job! You\'re saving $savingsRate% of your income this month.'});
       } else if (savingsRate > 0) {
-        insights.add({'emoji': '💡', 'text': 'You\'re saving $savingsRate% of your income. Try to push for 20%.'});
+        insights.add({'text': 'You\'re saving $savingsRate% of your income. Try to push for 20%.'});
       } else {
-        insights.add({'emoji': '⚠️', 'text': 'You\'re spending more than you earn this month. Consider cutting back.'});
+        insights.add({'text': 'You\'re spending more than you earn this month. Consider cutting back.'});
       }
     }
 
@@ -446,7 +445,6 @@ class _InsightsCard extends StatelessWidget {
     if (spending > 0) {
       final avgDaily = spending / DateTime.now().day;
       insights.add({
-        'emoji': '📊',
         'text': 'Your average daily spending is GH₵${avgDaily.toStringAsFixed(2)}.',
       });
     }

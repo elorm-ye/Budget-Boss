@@ -11,13 +11,11 @@ import 'screens/main_shell.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Set preferred orientations
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Set system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.dark,
@@ -51,7 +49,6 @@ class BudgetBossApp extends StatelessWidget {
   }
 }
 
-/// Entry point that handles onboarding vs main app routing
 class AppEntry extends StatefulWidget {
   const AppEntry({super.key});
 
