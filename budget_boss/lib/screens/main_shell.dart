@@ -21,12 +21,14 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _screens = const [
-      DashboardScreen(),
-      TransactionsScreen(),
-      BudgetsScreen(),
-      GoalsScreen(),
-      AnalyticsScreen(),
+    _screens = [
+      DashboardScreen(
+        onSwitchTab: (index) => setState(() => _currentIndex = index),
+      ),
+      const TransactionsScreen(),
+      const BudgetsScreen(),
+      const GoalsScreen(),
+      const AnalyticsScreen(),
     ];
   }
 
