@@ -6,7 +6,7 @@ import 'budgets/budgets_screen.dart';
 import 'goals/goals_screen.dart';
 import 'analytics/analytics_screen.dart';
 
-/// Main app shell with bottom navigation
+
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -21,14 +21,12 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _screens = [
-      DashboardScreen(
-        onSwitchTab: (index) => setState(() => _currentIndex = index),
-      ),
-      const TransactionsScreen(),
-      const BudgetsScreen(),
-      const GoalsScreen(),
-      const AnalyticsScreen(),
+    _screens = const [
+      DashboardScreen(),
+      TransactionsScreen(),
+      BudgetsScreen(),
+      GoalsScreen(),
+      AnalyticsScreen(),
     ];
   }
 
