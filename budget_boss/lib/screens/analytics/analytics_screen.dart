@@ -401,7 +401,7 @@ class _InsightsCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(insight['emoji']!, style: const TextStyle(fontSize: 16)),
+                Text(insight['emoji'] ?? '💡', style: const TextStyle(fontSize: 16)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(insight['text']!,
@@ -423,11 +423,11 @@ class _InsightsCard extends StatelessWidget {
     if (spending > 0 && income > 0) {
       final savingsRate = ((income - spending) / income * 100).toInt();
       if (savingsRate > 20) {
-        insights.add({'text': 'Great job! You\'re saving $savingsRate% of your income this month.'});
+        insights.add({'emoji': '🟢', 'text': 'Great job! You\'re saving $savingsRate% of your income this month.'});
       } else if (savingsRate > 0) {
-        insights.add({'text': 'You\'re saving $savingsRate% of your income. Try to push for 20%.'});
+        insights.add({'emoji': '🟡', 'text': 'You\'re saving $savingsRate% of your income. Try to push for 20%.'});
       } else {
-        insights.add({'text': 'You\'re spending more than you earn this month. Consider cutting back.'});
+        insights.add({'emoji': '🔴', 'text': 'You\'re spending more than you earn this month. Consider cutting back.'});
       }
     }
 
@@ -445,6 +445,7 @@ class _InsightsCard extends StatelessWidget {
     if (spending > 0) {
       final avgDaily = spending / DateTime.now().day;
       insights.add({
+        'emoji': '📊',
         'text': 'Your average daily spending is GH₵${avgDaily.toStringAsFixed(2)}.',
       });
     }
