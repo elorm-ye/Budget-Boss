@@ -7,6 +7,7 @@ import '../models/category.dart';
 import '../services/database_service.dart';
 import '../services/sms_parser_service.dart';
 import '../services/categorization_service.dart';
+import '../services/notification_service.dart';
 import '../core/constants/app_constants.dart';
 
 
@@ -28,6 +29,8 @@ class AppProvider extends ChangeNotifier {
   bool _isDarkMode = false;
   bool _notificationsEnabled = true;
   bool _dailySummaryEnabled = false;
+  bool _biometricEnabled = false;
+  bool _pinEnabled = false;
 
 
   List<Transaction> get transactions => _transactions;
@@ -43,6 +46,8 @@ class AppProvider extends ChangeNotifier {
   bool get isDarkMode => _isDarkMode;
   bool get notificationsEnabled => _notificationsEnabled;
   bool get dailySummaryEnabled => _dailySummaryEnabled;
+  bool get biometricEnabled => _biometricEnabled;
+  bool get pinEnabled => _pinEnabled;
   double get netThisMonth => _totalIncomeThisMonth - _totalSpendingThisMonth;
 
 
@@ -54,6 +59,8 @@ class AppProvider extends ChangeNotifier {
     _isDarkMode = prefs.getBool(AppConstants.keyDarkMode) ?? false;
     _notificationsEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
     _dailySummaryEnabled = prefs.getBool(AppConstants.keyDailySummaryEnabled) ?? false;
+    _biometricEnabled = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
+    _pinEnabled = prefs.getBool(AppConstants.keyPinEnabled) ?? false;
 
     _categories = await _db.getCategories();
     _categorizer.updateCategories(_categories);
@@ -252,6 +259,14 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.keyNotificationsEnabled, _notificationsEnabled);
+    if (_notificationsEnabled) {
+      await NotificationService.instance.requestPermission();
+      if (_dailySummaryEnabled) {
+        await NotificationService.instance.scheduleDailySummary();
+      }
+    } else {
+      await NotificationService.instance.cancelDailySummary();
+    }
   }
 
   void toggleDailySummary() async {
@@ -259,5 +274,24 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.keyDailySummaryEnabled, _dailySummaryEnabled);
+    if (_dailySummaryEnabled && _notificationsEnabled) {
+      await NotificationService.instance.scheduleDailySummary();
+    } else {
+      await NotificationService.instance.cancelDailySummary();
+    }
+  }
+
+  void setPinEnabled(bool enabled) async {
+    _pinEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyPinEnabled, enabled);
+  }
+
+  void setBiometricEnabled(bool enabled) async {
+    _biometricEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyBiometricEnabled, enabled);
   }
 }
