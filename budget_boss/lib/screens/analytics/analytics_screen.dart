@@ -66,6 +66,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
             
             SliverToBoxAdapter(
+              child: _FinanceAdvisorCard(provider: provider),
+            ),
+
+            SliverToBoxAdapter(
               child: _InsightsCard(provider: provider),
             ),
 
@@ -451,5 +455,273 @@ class _InsightsCard extends StatelessWidget {
     }
 
     return insights;
+  }
+}
+
+class _FinanceAdvisorCard extends StatelessWidget {
+  final AppProvider provider;
+  const _FinanceAdvisorCard({required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final remainingDays = daysInMonth - now.day + 1;
+
+    final income = provider.totalIncomeThisMonth;
+    final spent = provider.totalSpendingThisMonth;
+    
+    final totalBudget = provider.budgets.isEmpty 
+        ? 0.0 
+        : provider.budgets.fold<double>(0, (sum, b) => sum + b.amount);
+
+    double targetMonthly;
+    if (income > 0) {
+      targetMonthly = income * 0.8;
+    } else if (totalBudget > 0) {
+      targetMonthly = totalBudget;
+    } else {
+      targetMonthly = 1500.0;
+    }
+
+    final targetWeekly = targetMonthly / 4.33;
+    final targetDaily = targetMonthly / daysInMonth;
+
+    final remainingMonthly = targetMonthly - spent;
+    final targetDailyRemaining = remainingDays > 0 
+        ? (remainingMonthly > 0 ? remainingMonthly / remainingDays : 0.0)
+        : 0.0;
+
+    String tipTitle;
+    String tipBody;
+    Color tipColor;
+    IconData tipIcon;
+
+    if (income == 0 && totalBudget == 0) {
+      tipTitle = 'Set up your Profile';
+      tipBody = 'Add some category budgets or record your income to get personalized spending limits.';
+      tipColor = AppColors.secondary;
+      tipIcon = Icons.info_outline_rounded;
+    } else if (spent > targetMonthly) {
+      tipTitle = 'Budget Exceeded';
+      tipBody = 'You have already exceeded your recommended spending limit of GH₵${targetMonthly.toStringAsFixed(0)} for this month. Consider freezing non-essential expenses.';
+      tipColor = AppColors.debit;
+      tipIcon = Icons.warning_amber_rounded;
+    } else if (spent / now.day > targetDaily * 1.1) {
+      tipTitle = 'Watch your Pace';
+      tipBody = 'You are spending a bit too fast. Try keeping your daily spending under GH₵${targetDailyRemaining.toStringAsFixed(0)} to finish the month comfortably.';
+      tipColor = AppColors.secondary;
+      tipIcon = Icons.speed_rounded;
+    } else {
+      tipTitle = 'On Track!';
+      tipBody = 'Outstanding financial discipline! You are well within your limits. You can safely spend up to GH₵${targetDailyRemaining.toStringAsFixed(0)} per day.';
+      tipColor = AppColors.credit;
+      tipIcon = Icons.check_circle_outline_rounded;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.3),
+                      blurRadius: 8,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.psychology_rounded, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Financial Advisor',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      'Personalized Spending Allocations',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              _buildTargetCard(
+                context: context,
+                title: 'Daily Limit',
+                amount: targetDaily,
+                subtitle: 'Recommended',
+              ),
+              const SizedBox(width: 8),
+              _buildTargetCard(
+                context: context,
+                title: 'Weekly Limit',
+                amount: targetWeekly,
+                subtitle: 'Recommended',
+              ),
+              const SizedBox(width: 8),
+              _buildTargetCard(
+                context: context,
+                title: 'Monthly Limit',
+                amount: targetMonthly,
+                subtitle: 'Target budget',
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (income > 0 || totalBudget > 0)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_today_rounded, color: AppColors.primary, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: RichText(
+                      text: TextSpan(
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
+                        children: [
+                          const TextSpan(text: 'Current Daily Budget Pace: '),
+                          TextSpan(
+                            text: 'GH₵${targetDailyRemaining.toStringAsFixed(2)}/day',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                          ),
+                          TextSpan(text: ' (for next $remainingDays days)'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: tipColor.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: tipColor.withValues(alpha: 0.2),
+                width: 1,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(tipIcon, color: tipColor, size: 24),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tipTitle,
+                        style: TextStyle(
+                          color: tipColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tipBody,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: isDark ? Colors.white.withValues(alpha: 0.8) : Colors.black.withValues(alpha: 0.7),
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTargetCard({
+    required BuildContext context,
+    required String title,
+    required double amount,
+    required String subtitle,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? Colors.white.withValues(alpha: 0.05) : AppColors.border,
+            width: 1,
+          ),
+          boxShadow: isDark ? null : [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Text(
+              title,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'GH₵${amount.toStringAsFixed(0)}',
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 9,
+                color: AppColors.textSecondary.withValues(alpha: 0.7),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
