@@ -52,7 +52,7 @@ class GoalsScreen extends StatelessWidget {
             ),
 
             if (provider.goals.isEmpty)
-              SliverFillRemaining(
+              SliverToBoxAdapter(
                 child: EmptyState(
                   icon: Icons.savings_rounded,
                   title: 'No savings goals',

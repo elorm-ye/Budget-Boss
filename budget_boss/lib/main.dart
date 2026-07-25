@@ -7,6 +7,7 @@ import 'core/constants/app_constants.dart';
 import 'providers/app_provider.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/main_shell.dart';
+import 'screens/security/lock_screen.dart';
 import 'services/notification_service.dart';
 import 'services/sms_tracking_service.dart';
 
@@ -62,6 +63,7 @@ class AppEntry extends StatefulWidget {
 class _AppEntryState extends State<AppEntry> {
   bool _showOnboarding = true;
   bool _isCheckingPrefs = true;
+  bool _isUnlocked = false;
 
   @override
   void initState() {
@@ -73,6 +75,10 @@ class _AppEntryState extends State<AppEntry> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final completed = prefs.getBool(AppConstants.keyOnboardingComplete) ?? false;
+      final pinEnabled = prefs.getBool(AppConstants.keyPinEnabled) ?? false;
+      final bioEnabled = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
+      final needsLock = pinEnabled || bioEnabled;
+
       if (completed && mounted) {
         final provider = Provider.of<AppProvider>(context, listen: false);
         SmsTrackingService.instance.startListening(provider);
@@ -80,6 +86,7 @@ class _AppEntryState extends State<AppEntry> {
       if (mounted) {
         setState(() {
           _showOnboarding = !completed;
+          _isUnlocked = !needsLock;
           _isCheckingPrefs = false;
         });
       }
@@ -159,6 +166,17 @@ class _AppEntryState extends State<AppEntry> {
 
     if (_showOnboarding) {
       return OnboardingScreen(onComplete: _completeOnboarding);
+    }
+
+    if (!_isUnlocked) {
+      return LockScreen(
+        mode: LockScreenMode.verify,
+        onUnlocked: () {
+          setState(() {
+            _isUnlocked = true;
+          });
+        },
+      );
     }
 
     return const MainShell();

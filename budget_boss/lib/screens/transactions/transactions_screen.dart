@@ -100,7 +100,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
             // Transaction List
             if (filtered.isEmpty)
-              SliverFillRemaining(
+              SliverToBoxAdapter(
                 child: EmptyState(
                   icon: Icons.receipt_long_rounded,
                   title: 'No transactions found',
