@@ -155,12 +155,14 @@ class SettingsScreen extends StatelessWidget {
                     
                     try {
                       final count = await SmsTrackingService.instance.importHistoricalSms(provider);
+                      if (!context.mounted) return;
                       Navigator.pop(context); // Dismiss loading dialog
                       
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text('Imported $count new transactions!')),
                       );
                     } catch (e) {
+                      if (!context.mounted) return;
                       Navigator.pop(context); // Dismiss loading dialog
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text('Import failed: $e')),
