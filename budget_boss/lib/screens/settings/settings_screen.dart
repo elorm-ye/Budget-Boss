@@ -5,6 +5,9 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../services/sms_tracking_service.dart';
+import '../../services/security_service.dart';
+import '../../services/export_service.dart';
+import '../security/lock_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -82,11 +85,29 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Biometric Lock',
                 subtitle: 'Use fingerprint to unlock app',
                 trailing: Switch.adaptive(
-                  value: false,
-                  onChanged: (_) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Biometric setup coming soon')),
-                    );
+                  value: provider.biometricEnabled,
+                  onChanged: (val) async {
+                    if (val) {
+                      final available = await SecurityService.instance.canAuthenticateWithBiometrics();
+                      if (!available) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Biometrics not available on this device')),
+                        );
+                        return;
+                      }
+                      final success = await SecurityService.instance.authenticateWithBiometrics();
+                      if (success) {
+                        provider.setBiometricEnabled(true);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Biometric authentication enabled')),
+                        );
+                      }
+                    } else {
+                      provider.setBiometricEnabled(false);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Biometric authentication disabled')),
+                      );
+                    }
                   },
                   activeTrackColor: AppColors.primary,
                 ),
@@ -96,11 +117,53 @@ class SettingsScreen extends StatelessWidget {
               child: _SettingsTile(
                 icon: Icons.lock_rounded,
                 title: 'PIN Lock',
-                subtitle: 'Set a 4-digit PIN',
+                subtitle: provider.pinEnabled ? 'Enabled' : 'Set a 4-digit PIN',
                 onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('PIN setup coming soon')),
-                  );
+                  if (provider.pinEnabled) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (ctx) => LockScreen(
+                          mode: LockScreenMode.verify,
+                          onUnlocked: () async {
+                            await SecurityService.instance.clearPin();
+                            provider.setPinEnabled(false);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('PIN Lock disabled')),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  } else {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (ctx) => LockScreen(
+                          mode: LockScreenMode.setup,
+                          onSetupComplete: (pin) {
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(
+                                builder: (ctx2) => LockScreen(
+                                  mode: LockScreenMode.confirmSetup,
+                                  setupPin: pin,
+                                  onUnlocked: () {
+                                    provider.setPinEnabled(true);
+                                    Navigator.pop(ctx2);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('PIN Lock enabled')),
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  }
                 },
               ),
             ),
@@ -249,11 +312,15 @@ class SettingsScreen extends StatelessWidget {
               ),
               title: const Text('Export as CSV'),
               subtitle: const Text('Spreadsheet format'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('CSV export saved!')),
-                );
+                try {
+                  await ExportService.instance.exportToCsv();
+                } catch (e) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('CSV export failed: $e')),
+                  );
+                }
               },
             ),
             ListTile(
@@ -267,11 +334,15 @@ class SettingsScreen extends StatelessWidget {
               ),
               title: const Text('Export as PDF'),
               subtitle: const Text('Printable report'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('PDF export saved!')),
-                );
+                try {
+                  await ExportService.instance.exportToPdf();
+                } catch (e) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('PDF export failed: $e')),
+                  );
+                }
               },
             ),
             const SizedBox(height: 12),
