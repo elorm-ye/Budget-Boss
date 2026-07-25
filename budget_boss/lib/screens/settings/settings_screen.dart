@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:flutter/foundation.dart';
 import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
+import '../../services/sms_tracking_service.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -113,8 +115,8 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Push Notifications',
                 subtitle: 'Transaction alerts, budget warnings',
                 trailing: Switch.adaptive(
-                  value: true,
-                  onChanged: (_) {},
+                  value: provider.notificationsEnabled,
+                  onChanged: (_) => provider.toggleNotifications(),
                   activeTrackColor: AppColors.primary,
                 ),
               ),
@@ -125,8 +127,8 @@ class SettingsScreen extends StatelessWidget {
                 title: 'Daily Summary',
                 subtitle: 'Get a spending recap each evening',
                 trailing: Switch.adaptive(
-                  value: false,
-                  onChanged: (_) {},
+                  value: provider.dailySummaryEnabled,
+                  onChanged: (_) => provider.toggleDailySummary(),
                   activeTrackColor: AppColors.primary,
                 ),
               ),
@@ -141,10 +143,34 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.sms_rounded,
                 title: 'Re-import SMS',
                 subtitle: 'Scan historical MoMo messages',
-                onTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('SMS import requires Android device')),
-                  );
+                onTap: () async {
+                  if (defaultTargetPlatform == TargetPlatform.android) {
+                    showDialog(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (ctx) => const Center(
+                        child: CircularProgressIndicator(),
+                      ),
+                    );
+                    
+                    try {
+                      final count = await SmsTrackingService.instance.importHistoricalSms(provider);
+                      Navigator.pop(context); // Dismiss loading dialog
+                      
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Imported $count new transactions!')),
+                      );
+                    } catch (e) {
+                      Navigator.pop(context); // Dismiss loading dialog
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Import failed: $e')),
+                      );
+                    }
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('SMS import is only supported on Android devices')),
+                    );
+                  }
                 },
               ),
             ),

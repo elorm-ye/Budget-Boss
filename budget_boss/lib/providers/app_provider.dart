@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction.dart';
 import '../models/budget.dart';
 import '../models/savings_goal.dart';
@@ -6,6 +7,7 @@ import '../models/category.dart';
 import '../services/database_service.dart';
 import '../services/sms_parser_service.dart';
 import '../services/categorization_service.dart';
+import '../core/constants/app_constants.dart';
 
 
 class AppProvider extends ChangeNotifier {
@@ -24,6 +26,8 @@ class AppProvider extends ChangeNotifier {
   Map<String, double> _spendingByCategory = {};
   bool _isLoading = true;
   bool _isDarkMode = false;
+  bool _notificationsEnabled = true;
+  bool _dailySummaryEnabled = false;
 
 
   List<Transaction> get transactions => _transactions;
@@ -37,12 +41,19 @@ class AppProvider extends ChangeNotifier {
   Map<String, double> get spendingByCategory => _spendingByCategory;
   bool get isLoading => _isLoading;
   bool get isDarkMode => _isDarkMode;
+  bool get notificationsEnabled => _notificationsEnabled;
+  bool get dailySummaryEnabled => _dailySummaryEnabled;
   double get netThisMonth => _totalIncomeThisMonth - _totalSpendingThisMonth;
 
 
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    _isDarkMode = prefs.getBool(AppConstants.keyDarkMode) ?? false;
+    _notificationsEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
+    _dailySummaryEnabled = prefs.getBool(AppConstants.keyDailySummaryEnabled) ?? false;
 
     _categories = await _db.getCategories();
     _categorizer.updateCategories(_categories);
@@ -222,13 +233,31 @@ class AppProvider extends ChangeNotifier {
 
 
 
-  void toggleDarkMode() {
+  void toggleDarkMode() async {
     _isDarkMode = !_isDarkMode;
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyDarkMode, _isDarkMode);
   }
 
-  void setDarkMode(bool value) {
+  void setDarkMode(bool value) async {
     _isDarkMode = value;
     notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyDarkMode, _isDarkMode);
+  }
+
+  void toggleNotifications() async {
+    _notificationsEnabled = !_notificationsEnabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyNotificationsEnabled, _notificationsEnabled);
+  }
+
+  void toggleDailySummary() async {
+    _dailySummaryEnabled = !_dailySummaryEnabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(AppConstants.keyDailySummaryEnabled, _dailySummaryEnabled);
   }
 }

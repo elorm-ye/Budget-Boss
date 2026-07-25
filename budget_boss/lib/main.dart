@@ -7,9 +7,12 @@ import 'core/constants/app_constants.dart';
 import 'providers/app_provider.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/main_shell.dart';
+import 'services/notification_service.dart';
+import 'services/sms_tracking_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.instance.initialize();
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -70,6 +73,10 @@ class _AppEntryState extends State<AppEntry> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final completed = prefs.getBool(AppConstants.keyOnboardingComplete) ?? false;
+      if (completed && mounted) {
+        final provider = Provider.of<AppProvider>(context, listen: false);
+        SmsTrackingService.instance.startListening(provider);
+      }
       if (mounted) {
         setState(() {
           _showOnboarding = !completed;
@@ -87,6 +94,13 @@ class _AppEntryState extends State<AppEntry> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppConstants.keyOnboardingComplete, true);
+      
+      final granted = await SmsTrackingService.instance.requestPermissions();
+      if (granted && mounted) {
+        final provider = Provider.of<AppProvider>(context, listen: false);
+        await SmsTrackingService.instance.startListening(provider);
+        await SmsTrackingService.instance.importHistoricalSms(provider);
+      }
     } catch (_) {}
     if (mounted) {
       setState(() => _showOnboarding = false);
