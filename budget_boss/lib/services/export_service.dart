@@ -15,7 +15,7 @@ class ExportService {
   final DatabaseService _db = DatabaseService();
 
   Future<void> exportToCsv() async {
-    final transactions = await _db.getTransactions();
+    final List<Transaction> transactions = await _db.getTransactions();
     
     final List<List<dynamic>> rows = [
       ['Date', 'Merchant', 'Amount (GHS)', 'Type', 'Category ID', 'Provider', 'Manual Entry', 'Notes']
@@ -48,7 +48,7 @@ class ExportService {
   }
 
   Future<void> exportToPdf() async {
-    final transactions = await _db.getTransactions();
+    final List<Transaction> transactions = await _db.getTransactions();
     
     final pdf = pw.Document();
 

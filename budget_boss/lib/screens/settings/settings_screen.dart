@@ -89,6 +89,7 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: (val) async {
                     if (val) {
                       final available = await SecurityService.instance.canAuthenticateWithBiometrics();
+                      if (!context.mounted) return;
                       if (!available) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Biometrics not available on this device')),
@@ -96,6 +97,7 @@ class SettingsScreen extends StatelessWidget {
                         return;
                       }
                       final success = await SecurityService.instance.authenticateWithBiometrics();
+                      if (!context.mounted) return;
                       if (success) {
                         provider.setBiometricEnabled(true);
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -129,6 +131,7 @@ class SettingsScreen extends StatelessWidget {
                             await SecurityService.instance.clearPin();
                             provider.setPinEnabled(false);
                             if (ctx.mounted) Navigator.pop(ctx);
+                            if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('PIN Lock disabled')),
                             );
@@ -152,6 +155,7 @@ class SettingsScreen extends StatelessWidget {
                                   onUnlocked: () {
                                     provider.setPinEnabled(true);
                                     Navigator.pop(ctx2);
+                                    if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(content: Text('PIN Lock enabled')),
                                     );
@@ -317,6 +321,7 @@ class SettingsScreen extends StatelessWidget {
                 try {
                   await ExportService.instance.exportToCsv();
                 } catch (e) {
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('CSV export failed: $e')),
                   );
@@ -339,6 +344,7 @@ class SettingsScreen extends StatelessWidget {
                 try {
                   await ExportService.instance.exportToPdf();
                 } catch (e) {
+                  if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('PDF export failed: $e')),
                   );

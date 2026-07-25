@@ -56,6 +56,9 @@ dependencies:
   # Notifications
   flutter_local_notifications: ^18.0.1
 
+  # Timezone for daily summary scheduling
+  timezone: ^0.10.0
+
   # UUID
   uuid: ^4.5.1
 
