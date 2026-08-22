@@ -49,6 +49,8 @@ class ExportService {
 
   Future<void> exportToPdf() async {
     final List<Transaction> transactions = await _db.getTransactions();
+    final categories = await _db.getCategories();
+    final categoryMap = {for (final c in categories) c.id: c.name};
     
     final pdf = pw.Document();
 
@@ -83,7 +85,7 @@ class ExportService {
               t.merchant,
               'GHS ${t.amount.toStringAsFixed(2)}',
               t.type.name.toUpperCase(),
-              t.categoryId.toUpperCase()
+              categoryMap[t.categoryId] ?? t.categoryId
             ]).toList(),
             headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
             cellAlignment: pw.Alignment.centerLeft,

@@ -42,13 +42,25 @@ class SmsParserService {
     return TransactionType.debit;
   }
 
+  // Note: Anchored amount patterns need validation against real SMS samples from MTN/Vodafone/AirtelTigo.
   double? _extractAmount(String body) {
-    final patterns = [
+    final anchoredPatterns = [
+      RegExp(r'(?:you have\s+)?(?:sent|received|paid|transferred|credited|debited)\s+.*?(?:GH[S₵C]?|Ghc)\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
+      RegExp(r'amount[:\s]+(?:GH[S₵C]?|Ghc)?\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
+    ];
+    for (final p in anchoredPatterns) {
+      final m = p.firstMatch(body);
+      if (m != null) {
+        final v = double.tryParse(m.group(1)!.replaceAll(',', ''));
+        if (v != null && v > 0) return v;
+      }
+    }
+
+    final fallbackPatterns = [
       RegExp(r'GH[S₵C]?\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
       RegExp(r'Ghc\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
-      RegExp(r'amount[:\s]+(?:GH[S₵C]?\s*)?([0-9,]+\.?[0-9]*)', caseSensitive: false),
     ];
-    for (final p in patterns) {
+    for (final p in fallbackPatterns) {
       final m = p.firstMatch(body);
       if (m != null) {
         final v = double.tryParse(m.group(1)!.replaceAll(',', ''));
@@ -76,8 +88,8 @@ class SmsParserService {
     if (l.contains('cash out') || l.contains('withdraw')) return 'Cash Withdrawal';
 
     final pattern = type == TransactionType.debit
-        ? RegExp(r'(?:sent to|paid to|to)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false)
-        : RegExp(r'(?:received from|from)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false);
+        ? RegExp(r'(?:sent to|paid to)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false)
+        : RegExp(r'(?:received from)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false);
 
     final m = pattern.firstMatch(body);
     if (m != null) {

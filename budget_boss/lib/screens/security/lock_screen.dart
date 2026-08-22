@@ -92,6 +92,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   Future<void> _processInput() async {
     if (widget.mode == LockScreenMode.verify) {
       final matched = await SecurityService.instance.verifyPin(_input);
+      if (!mounted) return;
       if (matched) {
         widget.onUnlocked?.call();
       } else {
@@ -104,6 +105,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
     } else if (widget.mode == LockScreenMode.confirmSetup) {
       if (_input == widget.setupPin) {
         await SecurityService.instance.savePin(_input);
+        if (!mounted) return;
         widget.onUnlocked?.call();
       } else {
         _triggerError();

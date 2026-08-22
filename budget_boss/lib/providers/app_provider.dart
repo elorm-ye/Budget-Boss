@@ -103,7 +103,9 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> addTransaction(Transaction transaction) async {
     await _db.insertTransaction(transaction);
-    await _db.updateBudgetSpending(transaction.categoryId, transaction.amount);
+    if (transaction.type == TransactionType.debit) {
+      await _db.updateBudgetSpending(transaction.categoryId, transaction.amount);
+    }
     await refreshDashboard();
   }
 

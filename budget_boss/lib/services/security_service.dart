@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../core/constants/app_constants.dart';
@@ -8,6 +10,11 @@ class SecurityService {
 
   final LocalAuthentication _auth = LocalAuthentication();
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+
+  String _hashPin(String pin) {
+    final bytes = utf8.encode(pin);
+    return sha256.convert(bytes).toString();
+  }
 
   Future<bool> canAuthenticateWithBiometrics() async {
     try {
@@ -35,12 +42,12 @@ class SecurityService {
   }
 
   Future<void> savePin(String pin) async {
-    await _secureStorage.write(key: AppConstants.keyPin, value: pin);
+    await _secureStorage.write(key: AppConstants.keyPin, value: _hashPin(pin));
   }
 
   Future<bool> verifyPin(String pin) async {
     final savedPin = await _secureStorage.read(key: AppConstants.keyPin);
-    return savedPin == pin;
+    return savedPin == _hashPin(pin);
   }
 
   Future<void> clearPin() async {
