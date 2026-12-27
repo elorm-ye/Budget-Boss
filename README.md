@@ -8,7 +8,9 @@
 
 Track MoMo transactions, organise spending, set budgets and work towards savings goals in Ghana cedis (GH₵).
 
-[![Download source](https://img.shields.io/badge/DOWNLOAD_SOURCE-0A8754?style=for-the-badge&logo=github&logoColor=white)](https://github.com/elorm-ye/Budget-Boss/archive/refs/heads/main.zip)
+[![Download Android APK](https://img.shields.io/badge/DOWNLOAD_ANDROID_APK-0A8754?style=for-the-badge&logo=android&logoColor=white)](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)
+
+[Release notes](https://github.com/elorm-ye/Budget-Boss/releases/latest) · [Download source ZIP](https://github.com/elorm-ye/Budget-Boss/archive/refs/heads/main.zip)
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Dart](https://img.shields.io/badge/Dart-3.11%2B-0175C2?logo=dart&logoColor=white)](https://dart.dev/)
@@ -55,7 +57,7 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 
 | Feature | What it does |
 | --- | --- |
-| **MoMo tracking** | Import historical messages and listen for new SMS from recognised MTN, Vodafone/VodaCash and AirtelTigo/AT Money sender IDs. |
+| **MoMo tracking** | Import historical messages and listen for new SMS from recognised MTN MoMo, Vodafone/VodaCash/Telecel Cash and AirtelTigo/AT Money sender IDs. |
 | **Dashboard** | Review the latest recorded balance, monthly income and expenses, budgets and recent transactions. |
 | **Transaction history** | Add manual entries, automatically categorise recognised messages, and search or filter records. |
 | **Budgets** | Set weekly or monthly category limits and monitor spending progress. |
@@ -67,6 +69,16 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 MoMo parsing is rule-based and may not recognise every provider message format. Verify imported amounts and categories against your actual Mobile Money records.
 
 ## Getting started
+
+### Install on Android
+
+1. Tap **[Download Android APK](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)** on an Android 8.0+ phone (about 58 MB).
+2. Open the downloaded APK. If Android asks, allow installation from your browser or file manager for this download.
+3. Open Budget Boss. Choose SMS import for recognised Mobile Money messages, or skip it and enter transactions manually.
+
+The first public build is a development-signed preview. Its SHA-256 checksum is available [here](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk.sha256). The 17 automated tests and an Android emulator installation/onboarding/navigation check passed. Actual carrier SMS formats and biometric hardware still require testing on real devices.
+
+**Already installed a development build?** A differently signed preview may not install over it. Export any existing financial records before removing the old app; uninstalling deletes locally stored data, and exports are not a complete editable database backup.
 
 ### Build from source
 
@@ -89,11 +101,11 @@ flutter build apk --release
 
 The resulting application is normally located at `build/app/outputs/flutter-apk/app-release.apk`. The existing release configuration uses development signing; it is not a production-signed Play Store build.
 
-> The project currently has Android platform files only. No iOS build or public APK is published yet; the source download is a ZIP archive, not an installer.
+> The project currently has Android platform files only. An iOS build is not available. The source ZIP is for developers; the Android APK above is the installer.
 
 ## Privacy and permissions
 
-Budget Boss uses a local SQLite database and does not require a bank login or Mobile Money PIN. It asks for Android SMS access to import and classify applicable messages. SMS permissions can be declined if you prefer manual entry. Treat downloaded builds and exports as sensitive: finance records and message text can contain personal information. Only grant permissions to a version you trust, and review records before relying on its calculations.
+Budget Boss uses a local SQLite database and does not require a bank login or Mobile Money PIN. It asks for Android SMS access to import and classify applicable messages. SMS permissions can be declined if you prefer manual entry. Android automatic backup is disabled to protect local financial data. Treat downloaded builds and exports as sensitive: finance records and message text can contain personal information. Only grant permissions to a version you trust, and review records before relying on its calculations.
 
 ## Tech stack
 
