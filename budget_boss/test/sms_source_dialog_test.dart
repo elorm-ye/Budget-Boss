@@ -58,6 +58,8 @@ void main() {
       await tester.tap(find.text('Choose SMS source'));
       await tester.pumpAndSettle();
       expect(find.text('All SIMs'), findsOneWidget);
+      await tester.ensureVisible(find.text('Choose individual SIM'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Choose individual SIM'));
       await tester.pumpAndSettle();
       expect(find.text('SIM 1 • MTN'), findsOneWidget);

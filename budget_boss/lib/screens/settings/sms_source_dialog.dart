@@ -115,6 +115,7 @@ class _SmsSourceDialogState extends State<_SmsSourceDialog> {
         _choice.subscriptionId != null &&
         !_sims.any((s) => s.id == _choice.subscriptionId);
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: const Text('SMS source'),
       content: SizedBox(
         width: double.maxFinite,
