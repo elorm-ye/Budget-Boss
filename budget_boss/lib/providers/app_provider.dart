@@ -6,6 +6,7 @@ import '../models/savings_goal.dart';
 import '../models/category.dart';
 import '../services/database_service.dart';
 import '../services/sms_parser_service.dart';
+import '../services/sms_source_service.dart';
 import '../services/categorization_service.dart';
 import '../services/notification_service.dart';
 import '../core/constants/app_constants.dart';
@@ -145,8 +146,10 @@ class AppProvider extends ChangeNotifier {
     await refreshDashboard();
   }
 
-  Future<Transaction?> processSms(String body, String sender, {DateTime? timestamp, bool refresh = true}) async {
+  Future<Transaction?> processSms(String body, String sender, {DateTime? timestamp, int? subscriptionId, bool refresh = true}) async {
     if (!_parser.isMomoSms(sender)) return null;
+    final source = await SmsSourceService.instance.readSelection();
+    if (!source.accepts(subscriptionId)) return null;
 
     final parsed = _parser.parseSms(body, sender, timestamp: timestamp);
     if (parsed == null) return null;
@@ -168,6 +171,7 @@ class AppProvider extends ChangeNotifier {
       balance: parsed.balance,
       provider: parsed.provider,
       rawSms: parsed.rawSms,
+      smsSubscriptionId: normalizeSmsSubscriptionId(subscriptionId),
       categoryConfidence: confidence,
     );
 

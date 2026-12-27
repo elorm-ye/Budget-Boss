@@ -4,6 +4,8 @@
     <!-- SMS Permissions for MoMo transaction parsing -->
     <uses-permission android:name="android.permission.READ_SMS"/>
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <!-- Optional: list active SIM slots when the user chooses a specific SMS source. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
     <!-- The telephony plugin includes location APIs that this app does not use. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"/>
 

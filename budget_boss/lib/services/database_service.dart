@@ -32,8 +32,16 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: _createTables,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          // Preserve all existing transactions, budgets and goals. Older SMS
+          // records have no reliable SIM identity and remain unidentified.
+          await db.execute('ALTER TABLE transactions ADD COLUMN smsSubscriptionId INTEGER');
+          await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_sms_sim ON transactions(provider, smsSubscriptionId, date)');
+        }
+      },
     );
   }
 
@@ -61,6 +69,7 @@ class DatabaseService {
         balance REAL,
         provider INTEGER NOT NULL,
         rawSms TEXT,
+        smsSubscriptionId INTEGER,
         notes TEXT,
         isManual INTEGER DEFAULT 0,
         categoryConfidence REAL DEFAULT 0.0,
@@ -102,6 +111,7 @@ class DatabaseService {
     await db.execute('CREATE INDEX idx_transactions_date ON transactions(date)');
     await db.execute('CREATE INDEX idx_transactions_category ON transactions(categoryId)');
     await db.execute('CREATE INDEX idx_transactions_type ON transactions(type)');
+    await db.execute('CREATE INDEX idx_transactions_sms_sim ON transactions(provider, smsSubscriptionId, date)');
     await db.execute('CREATE INDEX idx_budgets_category ON budgets(categoryId)');
 
 
@@ -163,13 +173,20 @@ class DatabaseService {
       final rawSms = transaction.rawSms;
       if (rawSms != null) {
         final date = transaction.date;
+        final subscription = transaction.smsSubscriptionId;
+        // Two known, different SIM subscriptions can receive identical text
+        // at the same time. Keep distinct records. Match older records with
+        // unknown SIM only conservatively to avoid duplicating past imports.
+        final simClause = subscription == null ? '' :
+            ' AND (smsSubscriptionId = ? OR smsSubscriptionId IS NULL)';
         final duplicates = await txn.query(
           'transactions', columns: ['id'],
-          where: 'rawSms = ? AND provider = ? AND date >= ? AND date <= ?',
+          where: 'rawSms = ? AND provider = ? AND date >= ? AND date <= ?$simClause',
           whereArgs: [
             rawSms, transaction.provider.index,
             date.subtract(const Duration(minutes: 2)).toIso8601String(),
             date.add(const Duration(minutes: 2)).toIso8601String(),
+            if (subscription != null) subscription,
           ], limit: 1,
         );
         if (duplicates.isNotEmpty) return false;

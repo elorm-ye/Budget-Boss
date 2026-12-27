@@ -7,6 +7,7 @@ import 'core/theme/app_theme.dart';
 import 'core/constants/app_constants.dart';
 import 'providers/app_provider.dart';
 import 'screens/onboarding/onboarding_screen.dart';
+import 'screens/settings/sms_source_dialog.dart';
 import 'screens/main_shell.dart';
 import 'screens/security/lock_screen.dart';
 import 'services/notification_service.dart';
@@ -147,9 +148,17 @@ class _AppEntryState extends State<AppEntry> with WidgetsBindingObserver {
     if (_completingOnboarding) return;
     setState(() => _completingOnboarding = true);
     try {
+      if (importSms) {
+        final selected = await chooseSmsSource(context);
+        if (!mounted) return;
+        if (!selected) {
+          setState(() => _completingOnboarding = false);
+          return;
+        }
+      }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppConstants.keyOnboardingComplete, true);
-      
+
       final granted = importSms && await SmsTrackingService.instance.requestPermissions();
       if (granted && mounted) {
         final provider = Provider.of<AppProvider>(context, listen: false);

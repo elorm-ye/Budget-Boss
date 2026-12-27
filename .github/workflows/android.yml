@@ -43,12 +43,18 @@ jobs:
           fi
           sleep 90
           flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
+      - name: Test native SIM subscription metadata
+        working-directory: budget_boss/android
+        run: ./gradlew :another_telephony:testDebugUnitTest
       - name: Verify APK and checksum
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk dist/budget-boss.apk
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           "$apksigner" verify --verbose dist/budget-boss.apk
+          version="$(awk '/^version:/ {split($2, v, "+"); print v[1]}' pubspec.yaml)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf '%s\n' "$version" > dist/version.txt
           cd dist
           sha256sum budget-boss.apk > budget-boss.apk.sha256
       - uses: actions/upload-artifact@v4
@@ -99,9 +105,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="android-1.0.0-preview.$GITHUB_RUN_NUMBER"
+          version="$(cat dist/version.txt)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="android-$version-preview.$GITHUB_RUN_NUMBER"
           latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')"
-          if [[ "$latest" == android-1.0.0-preview.* && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+          if [[ "$latest" == "android-$version-preview."* && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
             echo "This version already has a preview."
             exit 0
           fi
@@ -109,7 +117,7 @@ jobs:
           cd dist
           sha256sum --check budget-boss.apk.sha256
           printf '%s\n\n%s\n\n%s\n' \
-            "Early Android preview of Budget Boss. Download budget-boss.apk. The actual APK passed Android emulator onboarding and activity navigation checks; synthetic tests cover parsing, date filters and financial record calculations. Provider-specific real SMS and biometric hardware require further device testing." \
+            "Early Android preview of Budget Boss. Download budget-boss.apk. Choose one SIM or all SIMs in Settings → SMS source, then re-import. The release passed Android emulator onboarding/navigation and synthetic SIM, parser, migration and budget tests. Physical dual-SIM hardware and carrier SMS formats still require device testing." \
             "This is a development-signed build, not a production or Play Store release. Later differently signed builds may not upgrade in place. Uninstalling can erase local financial records; export records before removing an existing installation. Only grant SMS access to a build you trust." \
             "Source commit: $GITHUB_SHA. The .sha256 file verifies the download." > notes.md
-          gh release create "$tag" budget-boss.apk budget-boss.apk.sha256 --target "$GITHUB_SHA" --title "Budget Boss • Android Preview ($GITHUB_RUN_NUMBER)" --notes-file notes.md --latest
+          gh release create "$tag" budget-boss.apk budget-boss.apk.sha256 --target "$GITHUB_SHA" --title "Budget Boss $version • Android Preview ($GITHUB_RUN_NUMBER)" --notes-file notes.md --latest

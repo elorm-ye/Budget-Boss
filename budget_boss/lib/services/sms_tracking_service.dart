@@ -1,4 +1,5 @@
 import 'package:another_telephony/telephony.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -7,11 +8,12 @@ import '../providers/app_provider.dart';
 import '../models/transaction.dart';
 import 'database_service.dart';
 import 'sms_parser_service.dart';
+import 'sms_source_service.dart';
 import 'categorization_service.dart';
 import 'notification_service.dart';
 
 @pragma('vm:entry-point')
-void backgroundMessageHandler(SmsMessage message) async {
+Future<void> backgroundMessageHandler(SmsMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await _recordBackgroundMessage(message);
@@ -21,6 +23,8 @@ void backgroundMessageHandler(SmsMessage message) async {
 }
 
 Future<void> _recordBackgroundMessage(SmsMessage message) async {
+  final source = await SmsSourceService.instance.readSelection();
+  if (!source.accepts(message.subscriptionId)) return;
   final body = message.body;
   final sender = message.address;
   if (body == null || sender == null) return;
@@ -57,9 +61,15 @@ Future<void> _recordBackgroundMessage(SmsMessage message) async {
     balance: parsed.balance,
     provider: parsed.provider,
     rawSms: parsed.rawSms,
+    smsSubscriptionId: normalizeSmsSubscriptionId(message.subscriptionId),
     categoryConfidence: confidence,
   );
 
+  // A source change while the background engine was parsing must not widen it.
+  if (!(await SmsSourceService.instance.readSelection()).accepts(
+    message.subscriptionId,
+  ))
+    return;
   if (!await db.insertTransaction(transaction)) return;
 
   // Show notification if enabled in SharedPreferences
@@ -113,6 +123,8 @@ class SmsTrackingService {
     _telephony.listenIncomingSms(
       onNewMessage: (SmsMessage message) async {
         try {
+          final source = await SmsSourceService.instance.readSelection();
+          if (!source.accepts(message.subscriptionId)) return;
           final body = message.body;
           final sender = message.address;
           if (body != null && sender != null) {
@@ -123,6 +135,7 @@ class SmsTrackingService {
               body,
               sender,
               timestamp: timestamp,
+              subscriptionId: message.subscriptionId,
             );
 
             if (tx != null && provider.notificationsEnabled) {
@@ -160,31 +173,77 @@ class SmsTrackingService {
     // Start listening to live messages if not already
     await startListening(provider);
 
-    // Query messages
-    final messages = await _telephony.getInboxSms(
-      columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
-    );
+    final source = await SmsSourceService.instance.readSelection();
+    if (!source.canSave) throw StateError('Select a valid SMS source first');
 
-    int importCount = 0;
-    for (final message in messages) {
-      final body = message.body;
-      final sender = message.address;
-      if (body != null && sender != null) {
-        final timestamp = message.date != null
-            ? DateTime.fromMillisecondsSinceEpoch(message.date!)
-            : DateTime.now();
-        final tx = await provider.processSms(
-          body,
-          sender,
-          timestamp: timestamp,
-          refresh: false,
-        );
-        if (tx != null) {
-          importCount++;
-        }
+    // Apply the selection in the Android inbox query, so SMS belonging to the
+    // other SIM are not even returned to Flutter. Check again in Dart.
+    List<SmsMessage> messages;
+    try {
+      messages = await _telephony.getInboxSms(
+        columns: [
+          SmsColumn.ADDRESS,
+          SmsColumn.BODY,
+          SmsColumn.DATE,
+          SmsColumn.SUBSCRIPTION_ID,
+        ],
+        filter: inboxFilterForSource(source),
+      );
+    } on PlatformException {
+      // A device with no subscription column can still import all SIMs. Never
+      // broaden a specific selection when the operating system cannot identify it.
+      if (!source.isAll) rethrow;
+      messages = await _telephony.getInboxSms(
+        columns: [SmsColumn.ADDRESS, SmsColumn.BODY, SmsColumn.DATE],
+      );
+    }
+
+    return ingestSelectedInbox(provider, messages, source);
+  }
+}
+
+/// Keep native queries restricted to the selected subscription. Never query
+/// all for an unavailable saved SIM.
+@visibleForTesting
+SmsFilter? inboxFilterForSource(SmsSourceSelection source) {
+  if (!source.canSave) throw StateError('Select a valid SMS source first');
+  return source.isAll
+      ? null
+      : SmsFilter.where(
+          SmsColumn.SUBSCRIPTION_ID,
+        ).equals(source.subscriptionId.toString());
+}
+
+/// Applies the same source policy to the returned inbox rows before recording
+/// anything, even on devices that return more rows than requested.
+@visibleForTesting
+Future<int> ingestSelectedInbox(
+  AppProvider provider,
+  Iterable<SmsMessage> messages,
+  SmsSourceSelection source,
+) async {
+  if (!source.canSave) throw StateError('Select a valid SMS source first');
+  int importCount = 0;
+  for (final message in messages) {
+    if (!source.accepts(message.subscriptionId)) continue;
+    final body = message.body;
+    final sender = message.address;
+    if (body != null && sender != null) {
+      final timestamp = message.date != null
+          ? DateTime.fromMillisecondsSinceEpoch(message.date!)
+          : DateTime.now();
+      final tx = await provider.processSms(
+        body,
+        sender,
+        timestamp: timestamp,
+        subscriptionId: message.subscriptionId,
+        refresh: false,
+      );
+      if (tx != null) {
+        importCount++;
       }
     }
-    if (importCount > 0) await provider.refreshDashboard();
-    return importCount;
   }
+  if (importCount > 0) await provider.refreshDashboard();
+  return importCount;
 }
