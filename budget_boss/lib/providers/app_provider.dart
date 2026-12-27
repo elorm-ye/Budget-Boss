@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction.dart';
+import '../models/wallet.dart';
 import '../models/budget.dart';
 import '../models/savings_goal.dart';
 import '../models/category.dart';
@@ -18,6 +19,8 @@ class AppProvider extends ChangeNotifier {
   final CategorizationService _categorizer = CategorizationService.instance;
 
   List<Transaction> _transactions = [];
+  List<SmsSimOption> _activeWalletSims = [];
+  WalletKey? _selectedWallet;
   List<Transaction> _recentTransactions = [];
   List<Budget> _budgets = [];
   List<SavingsGoal> _goals = [];
@@ -38,6 +41,23 @@ class AppProvider extends ChangeNotifier {
 
   List<Transaction> get transactions => _transactions;
   List<Transaction> get recentTransactions => _recentTransactions;
+  WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims);
+  WalletKey? get selectedWallet => walletOverview.keys.contains(_selectedWallet) ? _selectedWallet : null;
+  List<Transaction> get walletTransactions => walletOverview.recordsFor(selectedWallet);
+  void selectWallet(WalletKey? key) {
+    if (key != null && !walletOverview.keys.contains(key)) return;
+    _selectedWallet = key;
+    notifyListeners();
+  }
+  Future<void> refreshWalletSims() async {
+    try {
+      _activeWalletSims = await SmsSourceService.instance.activeSubscriptions();
+    } catch (_) {
+      // No prompt and no additional permission merely to view wallet records.
+      _activeWalletSims = [];
+    }
+    notifyListeners();
+  }
   List<Budget> get budgets => _budgets;
   List<SavingsGoal> get goals => _goals;
   List<Category> get categories => _categories;
@@ -91,6 +111,8 @@ class AppProvider extends ChangeNotifier {
     final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1));
 
     _transactions = await _db.getTransactions();
+    try { _activeWalletSims = await SmsSourceService.instance.activeSubscriptions(); } catch (_) { _activeWalletSims = []; }
+    if (!walletOverview.keys.contains(_selectedWallet)) _selectedWallet = null;
     _recentTransactions = _transactions.take(10).toList();
     _budgets = await _db.getBudgets(activeOnly: true);
     _goals = await _db.getSavingsGoals();
@@ -127,11 +149,15 @@ class AppProvider extends ChangeNotifier {
     required double amount, required TransactionType type,
     required String categoryId, required String merchant,
     String? notes,
+    WalletKey? wallet,
   }) async {
+    if (wallet != null && wallet != WalletKey.unassigned && !walletOverview.keys.contains(wallet)) {
+      throw ArgumentError("Choose an existing wallet");
+    }
     final t = Transaction(
       id: _db.generateId(), amount: amount, type: type,
       categoryId: categoryId, merchant: merchant,
-      date: DateTime.now(), isManual: true, notes: notes,
+      date: DateTime.now(), isManual: true, notes: notes, assignedWalletId: wallet?.id,
     );
     await addTransaction(t);
   }

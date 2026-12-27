@@ -32,7 +32,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createTables,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -40,6 +40,9 @@ class DatabaseService {
           // records have no reliable SIM identity and remain unidentified.
           await db.execute('ALTER TABLE transactions ADD COLUMN smsSubscriptionId INTEGER');
           await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_sms_sim ON transactions(provider, smsSubscriptionId, date)');
+        }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE transactions ADD COLUMN assignedWalletId TEXT');
         }
       },
     );
@@ -70,6 +73,7 @@ class DatabaseService {
         provider INTEGER NOT NULL,
         rawSms TEXT,
         smsSubscriptionId INTEGER,
+        assignedWalletId TEXT,
         notes TEXT,
         isManual INTEGER DEFAULT 0,
         categoryConfidence REAL DEFAULT 0.0,

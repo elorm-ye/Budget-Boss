@@ -377,7 +377,9 @@ void main() {
           rawSms:
               'You have received GHS20.00 from Example. New balance: GHS50.00.',
         );
-        final row = legacy.toMap()..remove('smsSubscriptionId');
+        final row = legacy.toMap()
+          ..remove('smsSubscriptionId')
+          ..remove('assignedWalletId');
         await old.insert('transactions', row);
         await old.insert('budgets', {'id': 'budget', 'spent': 33.0});
         await old.insert('savings_goals', {

@@ -14,6 +14,7 @@ class Transaction {
   final MomoProvider provider;
   final String? rawSms;
   final int? smsSubscriptionId;
+  final String? assignedWalletId;
   final String? notes;
   final bool isManual;
   final double categoryConfidence;
@@ -31,6 +32,7 @@ class Transaction {
     this.provider = MomoProvider.unknown,
     this.rawSms,
     this.smsSubscriptionId,
+    this.assignedWalletId,
     this.notes,
     this.isManual = false,
     this.categoryConfidence = 0.0,
@@ -52,6 +54,7 @@ class Transaction {
     MomoProvider? provider,
     String? rawSms,
     int? smsSubscriptionId,
+    String? assignedWalletId,
     String? notes,
     bool? isManual,
     double? categoryConfidence,
@@ -69,6 +72,7 @@ class Transaction {
       provider: provider ?? this.provider,
       rawSms: rawSms ?? this.rawSms,
       smsSubscriptionId: smsSubscriptionId ?? this.smsSubscriptionId,
+      assignedWalletId: assignedWalletId ?? this.assignedWalletId,
       notes: notes ?? this.notes,
       isManual: isManual ?? this.isManual,
       categoryConfidence: categoryConfidence ?? this.categoryConfidence,
@@ -89,6 +93,7 @@ class Transaction {
       'provider': provider.index,
       'rawSms': rawSms,
       'smsSubscriptionId': smsSubscriptionId,
+      'assignedWalletId': assignedWalletId,
       'notes': notes,
       'isManual': isManual ? 1 : 0,
       'categoryConfidence': categoryConfidence,
@@ -109,6 +114,7 @@ class Transaction {
       provider: MomoProvider.values[map['provider'] as int],
       rawSms: map['rawSms'] as String?,
       smsSubscriptionId: map['smsSubscriptionId'] as int?,
+      assignedWalletId: map['assignedWalletId'] as String?,
       notes: map['notes'] as String?,
       isManual: (map['isManual'] as int) == 1,
       categoryConfidence: (map['categoryConfidence'] as num?)?.toDouble() ?? 0.0,

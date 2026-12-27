@@ -5,6 +5,7 @@ import '../../providers/app_provider.dart';
 import '../../models/analytics_summary.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
+import '../../widgets/common/wallet_selector.dart';
 
 
 class AnalyticsScreen extends StatefulWidget {
@@ -24,7 +25,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     return Consumer<AppProvider>(
       builder: (context, provider, _) {
         final summary = AnalyticsSummary.fromTransactions(
-          provider.transactions, AnalyticsPeriod.values[_selectedPeriod],
+          provider.walletTransactions, AnalyticsPeriod.values[_selectedPeriod],
         );
         return CustomScrollView(
           physics: const BouncingScrollPhysics(),
@@ -35,6 +36,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               title: const Text('Analytics'),
             ),
 
+            SliverToBoxAdapter(child: WalletSelector(provider: provider)),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -69,11 +71,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
 
             
-            if (_selectedPeriod == 0) SliverToBoxAdapter(
+            if (_selectedPeriod == 0 && provider.selectedWallet == null) SliverToBoxAdapter(
               child: _FinanceAdvisorCard(provider: provider),
             ),
 
-            if (_selectedPeriod == 0) SliverToBoxAdapter(
+            if (_selectedPeriod == 0 && provider.selectedWallet == null) SliverToBoxAdapter(
               child: _InsightsCard(provider: provider),
             ),
 
