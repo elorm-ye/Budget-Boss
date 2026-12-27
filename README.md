@@ -75,7 +75,7 @@ MoMo parsing is rule-based and may not recognise every provider message format. 
 
 1. Tap **[Download Android APK](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)** on an Android 8.0+ phone (about 58 MB).
 2. Open the downloaded APK. If Android asks, allow installation from your browser or file manager for this download.
-3. Open Budget Boss. Choose SMS import for recognised Mobile Money messages, select your preferred SIM or all SIMs, or skip it and enter transactions manually. Change the selection later in **Settings → SMS source**, or when using **Re-import SMS**.
+3. Open Budget Boss. Choose SMS import for recognised Mobile Money messages, select your preferred SIM or all SIMs, or skip it and enter transactions manually. Change the selection later in **Settings → SMS source**, or when using **Re-import SMS**. The import summary reports how many SMS Android returned, recognised MoMo messages and new transactions. Telecel Cash receipts from T-CASH are supported; requests awaiting confirmation are not counted as completed payments.
 
 The first public build is a development-signed preview. Its SHA-256 checksum is available [here](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk.sha256). Automated regression tests and Android emulator installation/onboarding/navigation checks are part of the release workflow. Actual carrier SMS formats, physical dual-SIM devices and biometric hardware still require testing on real devices.
 

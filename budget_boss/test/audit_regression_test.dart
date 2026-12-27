@@ -81,6 +81,32 @@ void main() {
         );
       },
     );
+    test('recognises actual T-CASH confirmed debit receipt format', () {
+      const body =
+          '000000000000000 Confirmed. GHS12.50 paid to D000000 - Inv. Debit on 2026-01-01 at 07:00:00. Your new Telecel Cash balance is GHS100.00. You were charged GHS0.00. Your E-levy charge is GHS0.00. Reference: Example Shop.. Sendi k3k3!';
+      for (final sender in ['T-CASH', 't cash', 'TCASH']) {
+        final tx = parser.parseSms(body, sender)!;
+        expect(tx.type, TransactionType.debit);
+        expect(tx.provider, MomoProvider.vodafone);
+        expect(tx.amount, 12.50);
+        expect(tx.balance, 100.00);
+      }
+      expect(parser.parseSms(body, 'Fake-T-CASH'), isNull);
+    });
+    test('T-CASH pending bundle requests are not treated as completed debits', () {
+      const request =
+          '000000000000001 confirmed. Your bundle purchase request of GHS2.00 on 2026-01-01 has been received at 08:00:00. Kindly wait for confirmation. Your new Telecel Cash balance is GHS98.00.';
+      expect(parser.parseSms(request, 'T-CASH'), isNull);
+      expect(
+        parser
+            .parseSms(
+              'Bundle purchase of GHS2.00 confirmed. Your new Telecel Cash balance is GHS98.00.',
+              'T-CASH',
+            )
+            ?.amount,
+        2.00,
+      );
+    });
     test('does not guess ambiguous incoming/outgoing directions', () {
       expect(parser.parseSms('Money sent and received: GHS50.', 'MTN'), isNull);
       expect(parser.parseSms('Transaction reversal GHS50.', 'MoMo'), isNull);

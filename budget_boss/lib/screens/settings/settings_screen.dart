@@ -273,12 +273,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                         return;
                       }
-                      final count = await service.importHistoricalSms(provider);
+                      final report = await service.importHistoricalSmsReport(provider);
                       if (!context.mounted) return;
                       Navigator.pop(context); // Dismiss loading dialog
                       
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Imported $count new transactions from the selected SMS source.')),
+                      await showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text('Imported ${report.imported} new transactions'),
+                          content: SingleChildScrollView(
+                            child: Text(
+                              'SMS reported for selected source: ${report.selectedRows}\n'
+                              'Recognised MoMo senders: ${report.recognised}\n'
+                              'Completed, readable receipts: ${report.parseable}\n'
+                              'New records: ${report.imported}\n\n'
+                              '${report.selectedRows == 0 ? "Android returned no inbox SMS for this source. Check the SIM selection." : report.recognised == 0 ? "No recognised MoMo senders were found on this source." : report.parseable == 0 ? "Messages may be pending, failed, or in an unsupported receipt format." : "Previously recorded transactions are not duplicated. Pending requests are not counted."}'
+                            ),
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+                          ],
+                        ),
                       );
                     } catch (e) {
                       if (!context.mounted) return;

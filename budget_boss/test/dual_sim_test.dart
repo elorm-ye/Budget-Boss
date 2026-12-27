@@ -14,10 +14,15 @@ import 'package:budget_boss/services/sms_tracking_service.dart';
 const sim1 = SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN');
 const sim2 = SmsSimOption(id: 42, slotIndex: 1, carrier: 'MTN');
 
-SmsMessage inboxMessage(int? subscription, DateTime timestamp, {String? body}) {
+SmsMessage inboxMessage(
+  int? subscription,
+  DateTime timestamp, {
+  String? body,
+  String sender = 'MoMo',
+}) {
   return SmsMessage.fromMap(
     {
-      'address': 'MoMo',
+      'address': sender,
       'body':
           body ??
           'You have received GHS20.00 from Example. New balance: GHS50.00.',
@@ -33,16 +38,19 @@ SmsMessage inboxMessage(int? subscription, DateTime timestamp, {String? body}) {
   );
 }
 
-SmsMessage liveMessage(int? subscription, DateTime timestamp, {String? body}) =>
-    SmsMessage.fromMap({
-      'originating_address': 'MoMo',
-      'message_body':
-          body ??
-          'You have received GHS20.00 from Example. New balance: GHS50.00.',
-      'timestamp': timestamp.millisecondsSinceEpoch.toString(),
-      'status': '-1',
-      'sub_id': subscription?.toString(),
-    }, INCOMING_SMS_COLUMNS);
+SmsMessage liveMessage(
+  int? subscription,
+  DateTime timestamp, {
+  String? body,
+  String sender = 'MoMo',
+}) => SmsMessage.fromMap({
+  'originating_address': sender,
+  'message_body':
+      body ?? 'You have received GHS20.00 from Example. New balance: GHS50.00.',
+  'timestamp': timestamp.millisecondsSinceEpoch.toString(),
+  'status': '-1',
+  'sub_id': subscription?.toString(),
+}, INCOMING_SMS_COLUMNS);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -172,6 +180,59 @@ void main() {
         expect(await ingestSelectedInbox(provider, messages, source), 0);
         expect(provider.transactions.single.smsSubscriptionId, 42);
         expect(provider.totalIncomeThisMonth, 20);
+        provider.dispose();
+      },
+    );
+    test(
+      'Telecel T-CASH receipt imports only from SIM 2 and deduplicates',
+      () async {
+        final provider = AppProvider();
+        await provider.initialize();
+        const telecel = SmsSimOption(id: 42, slotIndex: 1, carrier: 'Telecel');
+        final source = SmsSourceSelection.forSim(telecel);
+        await SmsSourceService.instance.saveSelection(source);
+        final now = DateTime.now();
+        const body =
+            '000000000000000 Confirmed. GHS12.50 paid to D000000 - Inv. Debit on 2026-01-01 at 07:00:00. Your new Telecel Cash balance is GHS100.00. You were charged GHS0.00. Your E-levy charge is GHS0.00. Reference: Example Shop.. Sendi k3k3!';
+        final inbox = [
+          inboxMessage(17, now, sender: 'T-CASH', body: body),
+          inboxMessage(null, now, sender: 'T-CASH', body: body),
+          inboxMessage(42, now, sender: 'T-CASH', body: body),
+        ];
+        final report = await ingestSelectedInboxReport(provider, [
+          ...inbox,
+          inboxMessage(
+            42,
+            now,
+            sender: 'T-CASH',
+            body: 'Your bundle purchase request is awaiting confirmation.',
+          ),
+          inboxMessage(42, now, sender: 'Unrelated', body: body),
+        ], source);
+        expect(report.selectedRows, 3);
+        expect(report.recognised, 2);
+        expect(report.parseable, 1);
+        expect(report.imported, 1);
+        final repeated = await ingestSelectedInboxReport(
+          provider,
+          inbox,
+          source,
+        );
+        expect(repeated.parseable, 1);
+        expect(repeated.imported, 0);
+        expect(provider.transactions.single.provider, MomoProvider.vodafone);
+        expect(provider.transactions.single.smsSubscriptionId, 42);
+        expect(provider.transactions.single.amount, 12.5);
+        const next =
+            '000000000000002 Confirmed. GHS5.00 paid to Example. Your new Telecel Cash balance is GHS95.00.';
+        await backgroundMessageHandler(
+          liveMessage(17, now, sender: 'T-CASH', body: next),
+        );
+        expect(await db.getTransactionCount(), 1);
+        await backgroundMessageHandler(
+          liveMessage(42, now, sender: 'T-CASH', body: next),
+        );
+        expect(await db.getTransactionCount(), 2);
         provider.dispose();
       },
     );
