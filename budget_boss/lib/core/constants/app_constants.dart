@@ -4,7 +4,7 @@ class AppConstants {
 
   
   static const String appName = 'Budget Boss';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.0';
   static const String appTagline = 'Your money, your rules.';
 
 

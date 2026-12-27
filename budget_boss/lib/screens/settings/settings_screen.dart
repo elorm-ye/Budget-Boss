@@ -3,14 +3,30 @@ import 'package:provider/provider.dart';
 import 'package:flutter/foundation.dart';
 import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/constants/app_constants.dart';
 import '../../widgets/common/widgets.dart';
 import '../../services/sms_tracking_service.dart';
+import '../../services/sms_source_service.dart';
+import 'sms_source_dialog.dart';
 import '../../services/security_service.dart';
 import '../../services/export_service.dart';
 import '../security/lock_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  late Future<SmsSourceSelection> _smsSource = SmsSourceService.instance.readSelection();
+
+  Future<bool> _chooseSource() async {
+    final selected = await chooseSmsSource(context);
+    if (mounted && selected) setState(() => _smsSource = SmsSourceService.instance.readSelection());
+    return selected;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +64,7 @@ class SettingsScreen extends StatelessWidget {
                         children: [
                           Text('Budget Boss User',
                             style: Theme.of(context).textTheme.titleLarge),
-                          Text('v1.0.0 • Offline Mode',
+                          Text('v${AppConstants.appVersion} • Offline Mode',
                             style: Theme.of(context).textTheme.bodySmall),
                         ],
                       ),
@@ -220,12 +236,25 @@ class SettingsScreen extends StatelessWidget {
               child: SectionHeader(title: 'Data'),
             ),
             SliverToBoxAdapter(
+              child: FutureBuilder<SmsSourceSelection>(
+                future: _smsSource,
+                builder: (context, snapshot) => _SettingsTile(
+                  icon: Icons.sim_card_rounded,
+                  title: 'SMS source',
+                  subtitle: snapshot.data?.label ?? 'Loading SIM selection…',
+                  onTap: () async { await _chooseSource(); },
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
               child: _SettingsTile(
                 icon: Icons.sms_rounded,
                 title: 'Re-import SMS',
                 subtitle: 'Scan historical MoMo messages',
                 onTap: () async {
                   if (defaultTargetPlatform == TargetPlatform.android) {
+                    final selected = await _chooseSource();
+                    if (!selected || !context.mounted) return;
                     showDialog(
                       context: context,
                       barrierDismissible: false,
@@ -249,7 +278,7 @@ class SettingsScreen extends StatelessWidget {
                       Navigator.pop(context); // Dismiss loading dialog
                       
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Imported $count new transactions!')),
+                        SnackBar(content: Text('Imported $count new transactions from the selected SMS source.')),
                       );
                     } catch (e) {
                       if (!context.mounted) return;
@@ -291,7 +320,7 @@ class SettingsScreen extends StatelessWidget {
               child: _SettingsTile(
                 icon: Icons.info_rounded,
                 title: 'About Budget Boss',
-                subtitle: 'Version 1.0.0',
+                subtitle: 'Version ${AppConstants.appVersion}',
                 onTap: () => _showAboutDialog(context),
               ),
             ),
@@ -461,7 +490,7 @@ class SettingsScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Version 1.0.0'),
+            const Text('Version ${AppConstants.appVersion}'),
             SizedBox(height: 8),
             Text(
               'Your personal finance tracker designed for Ghanaian Mobile Money users. '

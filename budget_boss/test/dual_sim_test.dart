@@ -1,0 +1,346 @@
+import 'dart:io';
+import 'package:another_telephony/telephony.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
+import 'package:budget_boss/core/constants/app_constants.dart';
+import 'package:budget_boss/models/transaction.dart';
+import 'package:budget_boss/providers/app_provider.dart';
+import 'package:budget_boss/services/database_service.dart';
+import 'package:budget_boss/services/sms_source_service.dart';
+import 'package:budget_boss/services/sms_tracking_service.dart';
+
+const sim1 = SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN');
+const sim2 = SmsSimOption(id: 42, slotIndex: 1, carrier: 'MTN');
+
+SmsMessage inboxMessage(int? subscription, DateTime timestamp, {String? body}) {
+  return SmsMessage.fromMap(
+    {
+      'address': 'MoMo',
+      'body':
+          body ??
+          'You have received GHS20.00 from Example. New balance: GHS50.00.',
+      'date': timestamp.millisecondsSinceEpoch.toString(),
+      'sub_id': subscription?.toString(),
+    },
+    [
+      SmsColumn.ADDRESS,
+      SmsColumn.BODY,
+      SmsColumn.DATE,
+      SmsColumn.SUBSCRIPTION_ID,
+    ],
+  );
+}
+
+SmsMessage liveMessage(int? subscription, DateTime timestamp, {String? body}) =>
+    SmsMessage.fromMap({
+      'originating_address': 'MoMo',
+      'message_body':
+          body ??
+          'You have received GHS20.00 from Example. New balance: GHS50.00.',
+      'timestamp': timestamp.millisecondsSinceEpoch.toString(),
+      'status': '-1',
+      'sub_id': subscription?.toString(),
+    }, INCOMING_SMS_COLUMNS);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Subscription selection', () {
+    test('two SIMs on same carrier match only the chosen subscription id', () {
+      final selected = SmsSourceSelection.forSim(sim2);
+      expect(selected.label, 'SIM 2 • MTN');
+      expect(selected.accepts(42), isTrue);
+      expect(selected.accepts(17), isFalse);
+      expect(
+        selected.accepts(1),
+        isFalse,
+      ); // Slot number is not the subscription id.
+      expect(selected.accepts(null), isFalse);
+      expect(selected.accepts(-1), isFalse);
+      expect(const SmsSourceSelection.all().accepts(null), isTrue);
+    });
+    test(
+      'restored or corrupt preferences never broaden a restricted source',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final service = SmsSourceService.instance;
+        expect((await service.readSelection()).isAll, isTrue);
+        await service.saveSelection(SmsSourceSelection.forSim(sim2));
+        final loaded = await service.readSelection();
+        expect(loaded.subscriptionId, 42);
+        expect(loaded.accepts(17), isFalse);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          SmsSourceService.preferenceKey,
+          '{"id":-1,"label":"invalid"}',
+        );
+        final invalid = await service.readSelection();
+        expect(invalid.canSave, isFalse);
+        expect(invalid.accepts(null), isFalse);
+        expect(invalid.accepts(42), isFalse);
+      },
+    );
+    test(
+      'native inbox filter uses actual id and never broadens unavailable selection',
+      () {
+        final filter = inboxFilterForSource(SmsSourceSelection.forSim(sim1))!;
+        expect(filter.selection.trim(), 'sub_id = ?');
+        expect(filter.selectionArgs, ['17']);
+        expect(inboxFilterForSource(const SmsSourceSelection.all()), isNull);
+        expect(
+          () => inboxFilterForSource(const SmsSourceSelection.unavailable()),
+          throwsStateError,
+        );
+      },
+    );
+    test(
+      'inbox and foreground/background plugin decoders preserve ID and unknown values',
+      () {
+        final now = DateTime.now();
+        expect(inboxMessage(42, now).subscriptionId, 42);
+        expect(liveMessage(17, now).subscriptionId, 17);
+        expect(liveMessage(42, now).subscriptionId, 42);
+        expect(liveMessage(null, now).subscriptionId, isNull);
+        expect(inboxMessage(-1, now).subscriptionId, isNull);
+        expect(liveMessage(2147483647, now).subscriptionId, isNull);
+      },
+    );
+    test(
+      'active SIM options display real slot numbers even when both carriers match',
+      () async {
+        const channel = MethodChannel('budget_boss/sim');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              expect(call.method, 'getActiveSubscriptions');
+              return [
+                {'id': 42, 'slotIndex': 1, 'carrier': 'MTN'},
+                {'id': 17, 'slotIndex': 0, 'carrier': 'MTN'},
+                {'id': -1, 'slotIndex': 2, 'carrier': 'invalid'},
+                {'id': 42, 'slotIndex': 1, 'carrier': 'duplicate'},
+              ];
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(channel, null),
+        );
+        final options = await SmsSourceService.instance.activeSubscriptions();
+        expect(options.map((s) => s.label).toList(), [
+          'SIM 1 • MTN',
+          'SIM 2 • MTN',
+        ]);
+        expect(options.map((s) => s.id).toList(), [17, 42]);
+      },
+    );
+  });
+
+  group('Real SQLite SIM ingestion', () {
+    late Directory tmp;
+    final db = DatabaseService();
+    setUp(() async {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      tmp = await Directory.systemTemp.createTemp('budget_boss_dual_sim_');
+      await databaseFactory.setDatabasesPath(tmp.path);
+      SharedPreferences.setMockInitialValues({
+        AppConstants.keyNotificationsEnabled: false,
+        SmsSourceService.preferenceKey: SmsSourceSelection.forSim(
+          sim2,
+        ).toStored(),
+      });
+    });
+    tearDown(() async {
+      await db.close();
+      await tmp.delete(recursive: true);
+    });
+    test(
+      'selected inbox ignores other and unknown subscription rows, and does not duplicate',
+      () async {
+        final provider = AppProvider();
+        await provider.initialize();
+        final now = DateTime.now();
+        final source = await SmsSourceService.instance.readSelection();
+        final messages = [
+          inboxMessage(17, now),
+          inboxMessage(null, now),
+          inboxMessage(42, now),
+        ];
+        expect(await ingestSelectedInbox(provider, messages, source), 1);
+        expect(await ingestSelectedInbox(provider, messages, source), 0);
+        expect(provider.transactions.single.smsSubscriptionId, 42);
+        expect(provider.totalIncomeThisMonth, 20);
+        provider.dispose();
+      },
+    );
+    test(
+      'foreground provider and background listener reject unselected or unknown SIM, including changes',
+      () async {
+        final provider = AppProvider();
+        await provider.initialize();
+        final now = DateTime.now();
+        const incoming =
+            'You have received GHS30 from Example. New balance: GHS80.';
+        expect(
+          await provider.processSms(
+            incoming,
+            'MoMo',
+            timestamp: now,
+            subscriptionId: 17,
+          ),
+          isNull,
+        );
+        expect(
+          await provider.processSms(incoming, 'MoMo', timestamp: now),
+          isNull,
+        );
+        await backgroundMessageHandler(liveMessage(17, now, body: incoming));
+        await backgroundMessageHandler(liveMessage(null, now, body: incoming));
+        expect(await db.getTransactionCount(), 0);
+        await backgroundMessageHandler(liveMessage(42, now, body: incoming));
+        expect((await db.getTransactions()).single.smsSubscriptionId, 42);
+        await SmsSourceService.instance.saveSelection(
+          SmsSourceSelection.forSim(sim1),
+        );
+        const next =
+            'You have received GHS40 from Example. New balance: GHS90.';
+        await backgroundMessageHandler(liveMessage(42, now, body: next));
+        await backgroundMessageHandler(liveMessage(17, now, body: next));
+        expect(
+          (await db.getTransactions()).map((t) => t.smsSubscriptionId).toSet(),
+          {17, 42},
+        );
+        provider.dispose();
+      },
+    );
+    test(
+      'identical messages from distinct known subscriptions stay separate, legacy unknown stays deduplicated',
+      () async {
+        final provider = AppProvider();
+        await provider.initialize();
+        await SmsSourceService.instance.saveSelection(
+          const SmsSourceSelection.all(),
+        );
+        final now = DateTime.now();
+        const body =
+            'You have received GHS20.00 from Example. New balance: GHS50.00.';
+        expect(
+          await provider.processSms(
+            body,
+            'MoMo',
+            timestamp: now,
+            subscriptionId: 17,
+          ),
+          isNotNull,
+        );
+        expect(
+          await provider.processSms(
+            body,
+            'MoMo',
+            timestamp: now,
+            subscriptionId: 42,
+          ),
+          isNotNull,
+        );
+        expect(
+          await provider.processSms(
+            body,
+            'MoMo',
+            timestamp: now,
+            subscriptionId: 42,
+          ),
+          isNull,
+        );
+        expect(await provider.processSms(body, 'MoMo', timestamp: now), isNull);
+        expect(provider.transactions.length, 2);
+        expect(provider.totalIncomeThisMonth, 40);
+        provider.dispose();
+      },
+    );
+    test(
+      'all SIMs preserves single-SIM and unknown metadata behaviour',
+      () async {
+        final provider = AppProvider();
+        await provider.initialize();
+        const all = SmsSourceSelection.all();
+        await SmsSourceService.instance.saveSelection(all);
+        final now = DateTime.now();
+        expect(
+          await ingestSelectedInbox(provider, [
+            inboxMessage(17, now),
+            inboxMessage(
+              null,
+              now,
+              body:
+                  'You have received GHS25 from Example B. New balance: GHS100.',
+            ),
+          ], all),
+          2,
+        );
+        expect(provider.transactions.length, 2);
+        provider.dispose();
+      },
+    );
+    test(
+      'v1 database migration retains financial records and leaves old SIM unknown',
+      () async {
+        final path = '${tmp.path}/budget_boss.db';
+        final old = await databaseFactory.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: 1,
+            onCreate: (db, _) async {
+              await db.execute(
+                'CREATE TABLE transactions (id TEXT PRIMARY KEY, amount REAL NOT NULL, type INTEGER NOT NULL, categoryId TEXT NOT NULL, merchant TEXT NOT NULL, date TEXT NOT NULL, balance REAL, provider INTEGER NOT NULL, rawSms TEXT, notes TEXT, isManual INTEGER DEFAULT 0, categoryConfidence REAL DEFAULT 0.0, receiptPath TEXT, tags TEXT)',
+              );
+              await db.execute(
+                'CREATE TABLE budgets (id TEXT PRIMARY KEY, spent REAL)',
+              );
+              await db.execute(
+                'CREATE TABLE savings_goals (id TEXT PRIMARY KEY, currentAmount REAL)',
+              );
+            },
+          ),
+        );
+        final now = DateTime.now();
+        final legacy = Transaction(
+          id: 'legacy',
+          amount: 20,
+          type: TransactionType.credit,
+          categoryId: 'cat_11',
+          merchant: 'Example',
+          date: now,
+          provider: MomoProvider.mtn,
+          rawSms:
+              'You have received GHS20.00 from Example. New balance: GHS50.00.',
+        );
+        final row = legacy.toMap()..remove('smsSubscriptionId');
+        await old.insert('transactions', row);
+        await old.insert('budgets', {'id': 'budget', 'spent': 33.0});
+        await old.insert('savings_goals', {
+          'id': 'goal',
+          'currentAmount': 123.0,
+        });
+        await old.close();
+        final upgraded = await db.database;
+        final loaded = await db.getTransactions();
+        expect(loaded.single.id, 'legacy');
+        expect(loaded.single.smsSubscriptionId, isNull);
+        expect(loaded.single.amount, 20);
+        expect((await upgraded.query('budgets')).single['spent'], 33.0);
+        expect(
+          (await upgraded.query('savings_goals')).single['currentAmount'],
+          123.0,
+        );
+        expect(
+          await db.insertTransaction(
+            legacy.copyWith(id: 'reimport', smsSubscriptionId: 42),
+          ),
+          isFalse,
+        );
+      },
+    );
+  });
+}

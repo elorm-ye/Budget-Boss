@@ -63,6 +63,7 @@ class DashboardScreen extends StatelessWidget {
                   ),
                   IconButton(
                     icon: const Icon(Icons.settings_rounded),
+                    tooltip: 'Settings',
                     onPressed: () {
                       Navigator.push(context,
                         MaterialPageRoute(builder: (_) => Scaffold(
