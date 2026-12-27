@@ -163,11 +163,16 @@ class SmsTrackingService {
     _isListening = true;
   }
 
-  Future<int> importHistoricalSms(AppProvider provider) async {
+  Future<int> importHistoricalSms(AppProvider provider) async =>
+      (await importHistoricalSmsReport(provider)).imported;
+
+  Future<SmsImportReport> importHistoricalSmsReport(
+    AppProvider provider,
+  ) async {
     final isPermissionGranted = await Permission.sms.isGranted;
     if (!isPermissionGranted) {
       final granted = await requestPermissions();
-      if (!granted) return 0;
+      if (!granted) return const SmsImportReport();
     }
 
     // Start listening to live messages if not already
@@ -198,7 +203,7 @@ class SmsTrackingService {
       );
     }
 
-    return ingestSelectedInbox(provider, messages, source);
+    return ingestSelectedInboxReport(provider, messages, source);
   }
 }
 
@@ -214,36 +219,68 @@ SmsFilter? inboxFilterForSource(SmsSourceSelection source) {
         ).equals(source.subscriptionId.toString());
 }
 
-/// Applies the same source policy to the returned inbox rows before recording
-/// anything, even on devices that return more rows than requested.
+/// Aggregate counts only, kept locally. A zero import can mean no SMS rows,
+/// unrecognised senders, unparseable receipts, or previously recorded payments.
+class SmsImportReport {
+  final int selectedRows;
+  final int recognised;
+  final int parseable;
+  final int imported;
+
+  const SmsImportReport({
+    this.selectedRows = 0,
+    this.recognised = 0,
+    this.parseable = 0,
+    this.imported = 0,
+  });
+}
+
+/// Maintains the count-returning API used by onboarding and existing callers.
 @visibleForTesting
 Future<int> ingestSelectedInbox(
   AppProvider provider,
   Iterable<SmsMessage> messages,
   SmsSourceSelection source,
+) async =>
+    (await ingestSelectedInboxReport(provider, messages, source)).imported;
+
+/// Applies the same source policy to the returned inbox rows before recording
+/// anything, even on devices that return more rows than requested.
+@visibleForTesting
+Future<SmsImportReport> ingestSelectedInboxReport(
+  AppProvider provider,
+  Iterable<SmsMessage> messages,
+  SmsSourceSelection source,
 ) async {
   if (!source.canSave) throw StateError('Select a valid SMS source first');
-  int importCount = 0;
+  int rows = 0, recognised = 0, parseable = 0, imported = 0;
+  final parser = SmsParserService.instance;
   for (final message in messages) {
     if (!source.accepts(message.subscriptionId)) continue;
+    rows++;
     final body = message.body;
     final sender = message.address;
-    if (body != null && sender != null) {
-      final timestamp = message.date != null
-          ? DateTime.fromMillisecondsSinceEpoch(message.date!)
-          : DateTime.now();
-      final tx = await provider.processSms(
-        body,
-        sender,
-        timestamp: timestamp,
-        subscriptionId: message.subscriptionId,
-        refresh: false,
-      );
-      if (tx != null) {
-        importCount++;
-      }
-    }
+    if (body == null || sender == null || !parser.isMomoSms(sender)) continue;
+    recognised++;
+    final timestamp = message.date != null
+        ? DateTime.fromMillisecondsSinceEpoch(message.date!)
+        : DateTime.now();
+    if (parser.parseSms(body, sender, timestamp: timestamp) == null) continue;
+    parseable++;
+    final tx = await provider.processSms(
+      body,
+      sender,
+      timestamp: timestamp,
+      subscriptionId: message.subscriptionId,
+      refresh: false,
+    );
+    if (tx != null) imported++;
   }
-  if (importCount > 0) await provider.refreshDashboard();
-  return importCount;
+  if (imported > 0) await provider.refreshDashboard();
+  return SmsImportReport(
+    selectedRows: rows,
+    recognised: recognised,
+    parseable: parseable,
+    imported: imported,
+  );
 }

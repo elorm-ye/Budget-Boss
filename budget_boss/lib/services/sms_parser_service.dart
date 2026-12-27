@@ -27,7 +27,7 @@ class SmsParserService {
   static const _number =
       r'((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)(?![\d,]|\.\d)';
   static final _notCompleted = RegExp(
-    r'\b(?:failed|unsuccessful|declined|cancelled|canceled|pending|insufficient|otp|verification code|request(?:ed)? to pay|payment request)\b',
+    r'\b(?:failed|unsuccessful|declined|cancelled|canceled|pending|insufficient|otp|verification code|request(?:ed)? to pay|payment request|wait for confirmation|awaiting confirmation|(?:bundle|airtime) purchase request)\b',
     caseSensitive: false,
   );
   static final _credit = RegExp(
