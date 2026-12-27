@@ -4,6 +4,8 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
+import '../../models/wallet.dart';
+import '../../widgets/common/wallet_selector.dart';
 import 'package:intl/intl.dart';
 
 class TransactionsScreen extends StatefulWidget {
@@ -22,7 +24,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   Widget build(BuildContext context) {
     return Consumer<AppProvider>(
       builder: (context, provider, _) {
-        final filtered = _applyFilters(provider.transactions);
+        final overview = provider.walletOverview;
+        final filtered = _applyFilters(provider.walletTransactions);
         return CustomScrollView(
           slivers: [
             SliverAppBar(
@@ -36,6 +39,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 ),
               ],
             ),
+
+            SliverToBoxAdapter(child: WalletSelector(provider: provider)),
 
             // Search Bar
             SliverToBoxAdapter(
@@ -154,7 +159,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           },
                           child: TransactionTile(
                             title: t.merchant,
-                            subtitle: DateFormat('hh:mm a').format(t.date),
+                            subtitle: '${DateFormat('hh:mm a').format(t.date)} • ${WalletKey.forTransaction(t).label(overview.sims)}',
                             amount: t.amount,
                             isCredit: t.isCredit,
                             icon: cat?.iconData ?? Icons.circle,
@@ -294,8 +299,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               _DetailRow('Type', t.isCredit ? 'Income' : 'Expense'),
               if (t.balance != null)
                 _DetailRow('Balance After', 'GH₵${t.balance!.toStringAsFixed(2)}'),
-              if (t.provider != MomoProvider.unknown)
-                _DetailRow('Provider', t.provider.name.toUpperCase()),
+              _DetailRow('Wallet', WalletKey.forTransaction(t).label(provider.walletOverview.sims)),
               if (t.isManual)
                 _DetailRow('Source', 'Manual Entry'),
               const SizedBox(height: 16),
@@ -358,7 +362,8 @@ class _DetailRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: Theme.of(context).textTheme.bodySmall),
-          Text(value, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(width: 12),
+          Flexible(child: Text(value, textAlign: TextAlign.end, style: Theme.of(context).textTheme.titleMedium)),
         ],
       ),
     );

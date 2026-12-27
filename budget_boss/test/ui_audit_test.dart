@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:budget_boss/core/theme/app_theme.dart';
 import 'package:budget_boss/models/transaction.dart';
+import 'package:budget_boss/models/wallet.dart';
 import 'package:budget_boss/providers/app_provider.dart';
 import 'package:budget_boss/screens/main_shell.dart';
 import 'package:budget_boss/screens/security/lock_screen.dart';
@@ -35,6 +36,39 @@ class UiFixture extends AppProvider {
   }
 }
 
+class WalletUiFixture extends AppProvider {
+  @override
+  bool get isLoading => false;
+  @override
+  List<Transaction> get transactions {
+    final now = DateTime.now();
+    return [
+      Transaction(
+        id: 'mtn',
+        amount: 20,
+        type: TransactionType.credit,
+        categoryId: 'cat_1',
+        merchant: 'MTN sample',
+        date: now,
+        provider: MomoProvider.mtn,
+        smsSubscriptionId: 17,
+        balance: 100,
+      ),
+      Transaction(
+        id: 'tcash',
+        amount: 5,
+        type: TransactionType.debit,
+        categoryId: 'cat_1',
+        merchant: 'Telecel sample',
+        date: now,
+        provider: MomoProvider.vodafone,
+        smsSubscriptionId: 42,
+        balance: 50,
+      ),
+    ];
+  }
+}
+
 void main() {
   testWidgets(
     'main navigation works on a compact phone; date filters change totals',
@@ -59,6 +93,7 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('See All'));
       await tester.tap(find.text('See All'));
       await tester.pumpAndSettle();
       expect(find.text('Transactions'), findsOneWidget);
@@ -74,6 +109,54 @@ void main() {
       provider.dispose();
     },
   );
+  testWidgets(
+    'wallet selector limits Home, Activity and Analytics on compact phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      GoogleFonts.config.allowRuntimeFetching = false;
+      final provider = WalletUiFixture();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const MainShell(),
+          ),
+        ),
+      );
+      await tester.runAsync(() async => GoogleFonts.pendingFonts());
+      await tester.pumpAndSettle();
+      expect(find.text('GH₵ 150.00'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('wallet-view-selector')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Telecel Cash • SIM profile 42').last);
+      await tester.pumpAndSettle();
+      expect(
+        provider.selectedWallet,
+        const WalletKey(MomoProvider.vodafone, 42),
+      );
+      expect(find.text('GH₵ 50.00'), findsOneWidget);
+      await tester.tap(find.text('Activity'));
+      await tester.pumpAndSettle();
+      expect(find.text('Telecel sample'), findsOneWidget);
+      expect(find.text('MTN sample'), findsNothing);
+      await tester.tap(find.text('Analytics'));
+      await tester.pumpAndSettle();
+      expect(find.text('GH₵5'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('wallet-view-selector')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Wallets').last);
+      await tester.pumpAndSettle();
+      expect(provider.selectedWallet, isNull);
+      await tester.pumpWidget(const SizedBox());
+      provider.dispose();
+    },
+  );
+
   testWidgets(
     'PIN-only lock does not offer biometrics and fits short screens',
     (tester) async {

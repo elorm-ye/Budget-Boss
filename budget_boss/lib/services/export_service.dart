@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'dart:io';
 import '../models/transaction.dart';
+import '../models/wallet.dart';
 import 'database_service.dart';
 
 class ExportService {
@@ -14,11 +15,12 @@ class ExportService {
 
   final DatabaseService _db = DatabaseService();
 
-  Future<void> exportToCsv() async {
-    final List<Transaction> transactions = await _db.getTransactions();
+  Future<void> exportToCsv({WalletKey? wallet}) async {
+    final records = await _db.getTransactions();
+    final List<Transaction> transactions = WalletOverview(records).recordsFor(wallet);
     
     final List<List<dynamic>> rows = [
-      ['Date', 'Merchant', 'Amount (GHS)', 'Type', 'Category ID', 'Provider', 'Manual Entry', 'Notes']
+      ['Date', 'Merchant', 'Amount (GHS)', 'Type', 'Category ID', 'Provider', 'Wallet', 'Manual Entry', 'Notes']
     ];
 
     final dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss');
@@ -30,6 +32,7 @@ class ExportService {
         t.type.name,
         t.categoryId,
         t.provider.name,
+        WalletKey.forTransaction(t).label(const []),
         t.isManual ? 'Yes' : 'No',
         t.notes ?? ''
       ]);
@@ -47,8 +50,9 @@ class ExportService {
     );
   }
 
-  Future<void> exportToPdf() async {
-    final List<Transaction> transactions = await _db.getTransactions();
+  Future<void> exportToPdf({WalletKey? wallet}) async {
+    final records = await _db.getTransactions();
+    final List<Transaction> transactions = WalletOverview(records).recordsFor(wallet);
     final categories = await _db.getCategories();
     final categoryMap = {for (final c in categories) c.id: c.name};
     
@@ -75,17 +79,19 @@ class ExportService {
             ),
           ),
           pw.SizedBox(height: 12),
+          pw.Text('Wallet: ${wallet?.label(const []).replaceAll('•', '-') ?? 'All Wallets'}'),
           pw.Text('Total Transactions: ${transactions.length}',
             style: const pw.TextStyle(fontSize: 12)),
           pw.SizedBox(height: 16),
           pw.TableHelper.fromTextArray(
-            headers: ['Date', 'Merchant', 'Amount', 'Type', 'Category'],
+            headers: ['Date', 'Merchant', 'Amount', 'Type', 'Category', 'Wallet'],
             data: transactions.map((t) => [
               dateFormat.format(t.date),
               t.merchant,
               'GHS ${t.amount.toStringAsFixed(2)}',
               t.type.name.toUpperCase(),
-              categoryMap[t.categoryId] ?? t.categoryId
+              categoryMap[t.categoryId] ?? t.categoryId,
+              WalletKey.forTransaction(t).label(const []).replaceAll('•', '-')
             ]).toList(),
             headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
             cellAlignment: pw.Alignment.centerLeft,

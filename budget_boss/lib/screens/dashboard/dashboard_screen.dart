@@ -4,6 +4,8 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
+import '../../models/wallet.dart';
+import '../../widgets/common/wallet_selector.dart';
 import '../../services/export_service.dart';
 import '../settings/settings_screen.dart';
 import '../goals/goals_screen.dart' show resolveGoalIcon;
@@ -30,6 +32,18 @@ class DashboardScreen extends StatelessWidget {
             ]),
           ));
         }
+        final overview = provider.walletOverview;
+        final selected = provider.selectedWallet;
+        final records = overview.recordsFor(selected);
+        final recent = records.take(10).toList();
+        final monthly = overview.monthly(selected);
+        final receipt = selected == null ? null : overview.latestReceipt(selected);
+        final balance = selected == null ? overview.combinedReportedBalance : receipt?.balance;
+        final balanceNote = selected == null
+            ? '${overview.reportedCount} of ${overview.identified.length} identified wallets reported • legacy and cash excluded'
+            : receipt == null
+                ? 'No reported balance for this wallet'
+                : '${DateFormat("dd MMM, HH:mm").format(receipt.date.toLocal())} • SMS snapshot${selected.isIdentified ? "" : " • SIM not identified"}';
         return RefreshIndicator(
           onRefresh: provider.refreshDashboard,
           color: AppColors.primary,
@@ -81,11 +95,14 @@ class DashboardScreen extends StatelessWidget {
               ),
 
               
+              SliverToBoxAdapter(child: WalletSelector(provider: provider)),
               SliverToBoxAdapter(
                 child: BalanceCard(
-                  balance: provider.currentBalance,
-                  spending: provider.totalSpendingThisMonth,
-                  income: provider.totalIncomeThisMonth,
+                  balance: balance,
+                  balanceTitle: selected == null ? 'Reported wallet balances' : 'Latest MoMo Balance',
+                  balanceNote: balanceNote,
+                  spending: monthly.expenses,
+                  income: monthly.income,
                 ),
               ),
 
@@ -97,13 +114,13 @@ class DashboardScreen extends StatelessWidget {
               ),
 
               
-              if (provider.budgets.isNotEmpty)
+              if (selected == null && provider.budgets.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _BudgetOverview(budgets: provider.budgets, provider: provider, onManage: () => onSwitchTab?.call(2)),
                 ),
 
               
-              if (provider.goals.isNotEmpty)
+              if (selected == null && provider.goals.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _GoalsPreview(goals: provider.goals, onViewAll: () => onSwitchTab?.call(3)),
                 ),
@@ -116,7 +133,7 @@ class DashboardScreen extends StatelessWidget {
                   onAction: () => onSwitchTab?.call(1),
                 ),
               ),
-              if (provider.recentTransactions.isEmpty)
+              if (recent.isEmpty)
                 SliverToBoxAdapter(
                   child: EmptyState(
                     icon: Icons.receipt_long_rounded,
@@ -128,18 +145,18 @@ class DashboardScreen extends StatelessWidget {
                 SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (context, index) {
-                      final t = provider.recentTransactions[index];
+                      final t = recent[index];
                       final cat = provider.getCategoryById(t.categoryId);
                       return TransactionTile(
                         title: t.merchant,
-                        subtitle: DateFormat('dd MMM, hh:mm a').format(t.date),
+                        subtitle: '${DateFormat('dd MMM, hh:mm a').format(t.date)} • ${WalletKey.forTransaction(t).label(overview.sims)}',
                         amount: t.amount,
                         isCredit: t.isCredit,
                         icon: cat?.iconData ?? Icons.circle,
                         iconColor: cat?.colorValue ?? AppColors.textTertiary,
                       );
                     },
-                    childCount: provider.recentTransactions.length,
+                    childCount: recent.length,
                   ),
                 ),
 
@@ -207,6 +224,9 @@ class _QuickActions extends StatelessWidget {
     final merchantController = TextEditingController();
     String? selectedCategory;
     TransactionType selectedType = TransactionType.debit;
+    final wallets = provider.walletOverview;
+    final walletChoices = {WalletKey.unassigned, ...wallets.keys}.toList();
+    WalletKey selectedWallet = provider.selectedWallet ?? WalletKey.unassigned;
 
     showModalBottomSheet(
       context: context,
@@ -223,7 +243,7 @@ class _QuickActions extends StatelessWidget {
               color: isDark ? AppColors.darkSurface : AppColors.surface,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -339,6 +359,17 @@ class _QuickActions extends StatelessWidget {
                     }).toList(),
                     onChanged: (v) => setState(() => selectedCategory = v),
                   ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<WalletKey>(
+                    initialValue: selectedWallet,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Wallet'),
+                    items: walletChoices.map((key) => DropdownMenuItem(
+                      value: key,
+                      child: Text(key.label(wallets.sims), overflow: TextOverflow.ellipsis),
+                    )).toList(),
+                    onChanged: (v) => setState(() => selectedWallet = v ?? WalletKey.unassigned),
+                  ),
                   const SizedBox(height: 24),
 
                   SizedBox(
@@ -355,6 +386,7 @@ class _QuickActions extends StatelessWidget {
                           type: selectedType,
                           categoryId: selectedCategory!,
                           merchant: merchantController.text.trim(),
+                          wallet: selectedWallet,
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                       },
@@ -524,6 +556,9 @@ class _GoalsPreview extends StatelessWidget {
 }
 
 void showExportSheet(BuildContext context) {
+  final provider = context.read<AppProvider>();
+  final wallet = provider.selectedWallet;
+  final walletLabel = wallet?.label(provider.walletOverview.sims) ?? 'All Wallets';
   final isDark = Theme.of(context).brightness == Brightness.dark;
   showModalBottomSheet(
     context: context,
@@ -539,6 +574,7 @@ void showExportSheet(BuildContext context) {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Export Data', style: Theme.of(ctx).textTheme.headlineSmall),
+          Text(walletLabel),
           const SizedBox(height: 16),
           ListTile(
             leading: Container(
@@ -554,7 +590,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
-                await ExportService.instance.exportToCsv();
+                await ExportService.instance.exportToCsv(wallet: wallet);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('CSV export failed. Please try again.')),
@@ -576,7 +612,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
-                await ExportService.instance.exportToPdf();
+                await ExportService.instance.exportToPdf(wallet: wallet);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('PDF export failed. Please try again.')),

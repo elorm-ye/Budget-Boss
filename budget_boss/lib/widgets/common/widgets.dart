@@ -56,12 +56,16 @@ class BalanceCard extends StatelessWidget {
   final double? balance;
   final double spending;
   final double income;
+  final String balanceTitle;
+  final String? balanceNote;
 
   const BalanceCard({
     super.key,
     this.balance,
     required this.spending,
     required this.income,
+    this.balanceTitle = 'Latest MoMo Balance',
+    this.balanceNote,
   });
 
   @override
@@ -84,7 +88,7 @@ class BalanceCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Latest MoMo Balance',
+            balanceTitle,
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.8),
               fontSize: 14,
@@ -101,6 +105,10 @@ class BalanceCard extends StatelessWidget {
               letterSpacing: -0.5,
             ),
           ),
+          if (balanceNote != null) ...[
+            const SizedBox(height: 6),
+            Text(balanceNote!, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12)),
+          ],
           const SizedBox(height: 20),
           Row(
             children: [

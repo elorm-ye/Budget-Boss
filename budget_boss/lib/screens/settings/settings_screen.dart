@@ -24,7 +24,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<bool> _chooseSource() async {
     final selected = await chooseSmsSource(context);
-    if (mounted && selected) setState(() => _smsSource = SmsSourceService.instance.readSelection());
+    if (mounted && selected) {
+      setState(() => _smsSource = SmsSourceService.instance.readSelection());
+      await context.read<AppProvider>().refreshWalletSims();
+    }
     return selected;
   }
 
@@ -314,7 +317,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: _SettingsTile(
                 icon: Icons.file_download_rounded,
                 title: 'Export Data',
-                subtitle: 'Export to CSV or PDF',
+                subtitle: 'Export all wallets to CSV or PDF',
                 onTap: () => _showExportSheet(context),
               ),
             ),

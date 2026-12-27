@@ -58,6 +58,7 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 | Feature | What it does |
 | --- | --- |
 | **MoMo tracking** | Import historical messages and listen for new SMS from recognised MTN MoMo, Vodafone/VodaCash/Telecel Cash and AirtelTigo/AT Money sender IDs. |
+| **Separate wallets** | Switch between All Wallets and each MTN, Telecel or AT SIM profile on Home, Activity and Analytics. Reported balances are SMS snapshots; unknown SIM and cash are excluded from combined balances. Manual entries can be assigned to a wallet; budgets and goals remain global. |
 | **SIM selection** | On dual-SIM phones, choose a specific active SIM or all SIMs. The app uses Android subscription IDs, never assumes the carrier name identifies a SIM. |
 | **Dashboard** | Review the latest recorded balance, monthly income and expenses, budgets and recent transactions. |
 | **Transaction history** | Add manual entries, automatically categorise recognised messages, and search or filter records. |
