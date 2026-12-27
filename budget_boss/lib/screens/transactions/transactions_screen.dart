@@ -19,14 +19,6 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   String? _categoryFilter;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<AppProvider>().loadTransactions();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Consumer<AppProvider>(
       builder: (context, provider, _) {
@@ -119,6 +111,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                         !_isSameDay(filtered[index - 1].date, t.date);
 
                     return Column(
+                      key: ValueKey(t.id),
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (showDateHeader)
@@ -138,7 +131,27 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                             color: AppColors.danger.withValues(alpha: 0.1),
                             child: const Icon(Icons.delete_rounded, color: AppColors.danger),
                           ),
-                          onDismissed: (_) => provider.deleteTransaction(t.id),
+                          confirmDismiss: (_) async {
+                            final confirm = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Delete transaction?'),
+                                content: const Text('This removes the local transaction and recalculates your totals.'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                  TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                                ],
+                              ),
+                            );
+                            if (confirm != true) return false;
+                            try {
+                              await provider.deleteTransaction(t.id);
+                            } catch (_) {
+                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not delete the transaction.')));
+                            }
+                            // The provider removes the row; don't leave a dismissed widget in the tree.
+                            return false;
+                          },
                           child: TransactionTile(
                             title: t.merchant,
                             subtitle: DateFormat('hh:mm a').format(t.date),

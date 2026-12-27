@@ -205,18 +205,21 @@ class BudgetsScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () async {
                         final amount = double.tryParse(amountController.text);
-                        if (amount == null || selectedCategory == null) return;
+                        if (amount == null || !amount.isFinite || amount <= 0 || selectedCategory == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a positive amount and category.')));
+                          return;
+                        }
 
                         final now = DateTime.now();
                         DateTime startDate, endDate;
                         if (selectedPeriod == BudgetPeriod.monthly) {
                           startDate = DateTime(now.year, now.month, 1);
-                          endDate = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+                          endDate = DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1));
                         } else {
                           final weekday = now.weekday;
                           startDate = now.subtract(Duration(days: weekday - 1));
                           startDate = DateTime(startDate.year, startDate.month, startDate.day);
-                          endDate = startDate.add(const Duration(days: 6, hours: 23, minutes: 59, seconds: 59));
+                          endDate = DateTime(startDate.year, startDate.month, startDate.day + 7).subtract(const Duration(microseconds: 1));
                         }
 
                         final budget = Budget(

@@ -88,6 +88,10 @@ class SettingsScreen extends StatelessWidget {
                   value: provider.biometricEnabled,
                   onChanged: (val) async {
                     if (val) {
+                      if (!provider.pinEnabled) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Set a PIN first so you can unlock if biometrics are unavailable.')));
+                        return;
+                      }
                       final available = await SecurityService.instance.canAuthenticateWithBiometrics();
                       if (!context.mounted) return;
                       if (!available) {
@@ -99,13 +103,15 @@ class SettingsScreen extends StatelessWidget {
                       final success = await SecurityService.instance.authenticateWithBiometrics();
                       if (!context.mounted) return;
                       if (success) {
-                        provider.setBiometricEnabled(true);
+                        await provider.setBiometricEnabled(true);
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('Biometric authentication enabled')),
                         );
                       }
                     } else {
-                      provider.setBiometricEnabled(false);
+                      await provider.setBiometricEnabled(false);
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Biometric authentication disabled')),
                       );
@@ -127,9 +133,11 @@ class SettingsScreen extends StatelessWidget {
                       MaterialPageRoute(
                         builder: (ctx) => LockScreen(
                           mode: LockScreenMode.verify,
+                          allowBiometric: provider.biometricEnabled,
                           onUnlocked: () async {
+                            await provider.setBiometricEnabled(false);
+                            await provider.setPinEnabled(false);
                             await SecurityService.instance.clearPin();
-                            provider.setPinEnabled(false);
                             if (ctx.mounted) Navigator.pop(ctx);
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -152,9 +160,9 @@ class SettingsScreen extends StatelessWidget {
                                 builder: (ctx2) => LockScreen(
                                   mode: LockScreenMode.confirmSetup,
                                   setupPin: pin,
-                                  onUnlocked: () {
-                                    provider.setPinEnabled(true);
-                                    Navigator.pop(ctx2);
+                                  onUnlocked: () async {
+                                    await provider.setPinEnabled(true);
+                                    if (ctx2.mounted) Navigator.pop(ctx2);
                                     if (!context.mounted) return;
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(content: Text('PIN Lock enabled')),
@@ -180,10 +188,13 @@ class SettingsScreen extends StatelessWidget {
               child: _SettingsTile(
                 icon: Icons.notifications_rounded,
                 title: 'Push Notifications',
-                subtitle: 'Transaction alerts, budget warnings',
+                subtitle: 'Transaction alerts',
                 trailing: Switch.adaptive(
                   value: provider.notificationsEnabled,
-                  onChanged: (_) => provider.toggleNotifications(),
+                  onChanged: (_) async {
+                    final ok = await provider.toggleNotifications();
+                    if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notifications unavailable or permission denied.')));
+                  },
                   activeTrackColor: AppColors.primary,
                 ),
               ),
@@ -192,10 +203,13 @@ class SettingsScreen extends StatelessWidget {
               child: _SettingsTile(
                 icon: Icons.summarize_rounded,
                 title: 'Daily Summary',
-                subtitle: 'Get a spending recap each evening',
+                subtitle: 'Reminder to review spending each evening',
                 trailing: Switch.adaptive(
                   value: provider.dailySummaryEnabled,
-                  onChanged: (_) => provider.toggleDailySummary(),
+                  onChanged: (_) async {
+                    final ok = await provider.toggleDailySummary();
+                    if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enable notifications to use daily reminders.')));
+                  },
                   activeTrackColor: AppColors.primary,
                 ),
               ),
@@ -221,7 +235,16 @@ class SettingsScreen extends StatelessWidget {
                     );
                     
                     try {
-                      final count = await SmsTrackingService.instance.importHistoricalSms(provider);
+                      final service = SmsTrackingService.instance;
+                      final granted = await service.isSmsPermissionGranted || await service.requestPermissions();
+                      if (!granted) {
+                        if (context.mounted) {
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SMS permission was not granted. Manual entry remains available.')));
+                        }
+                        return;
+                      }
+                      final count = await service.importHistoricalSms(provider);
                       if (!context.mounted) return;
                       Navigator.pop(context); // Dismiss loading dialog
                       
@@ -232,7 +255,7 @@ class SettingsScreen extends StatelessWidget {
                       if (!context.mounted) return;
                       Navigator.pop(context); // Dismiss loading dialog
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Import failed: $e')),
+                        const SnackBar(content: Text('SMS import failed. Check permissions and try again.')),
                       );
                     }
                   } else {
@@ -277,7 +300,11 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.privacy_tip_rounded,
                 title: 'Privacy Policy',
                 subtitle: 'Your data stays on your device',
-                onTap: () {},
+                onTap: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+                  title: const Text('Privacy'),
+                  content: const Text('Budget Boss stores financial records and matching SMS locally. SMS permission is optional; you can record transactions manually. Your chosen exports can contain sensitive information. Android backup is disabled; uninstalling may erase your records.'),
+                  actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+                )),
               ),
             ),
 

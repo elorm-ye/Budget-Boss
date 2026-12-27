@@ -200,11 +200,14 @@ class GoalsScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () async {
                         final amount = double.tryParse(amountController.text);
-                        if (amount == null || nameController.text.isEmpty) return;
+                        if (amount == null || !amount.isFinite || amount <= 0 || nameController.text.trim().isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a name and positive target amount.')));
+                          return;
+                        }
 
                         final goal = SavingsGoal(
                           id: DateTime.now().millisecondsSinceEpoch.toString(),
-                          name: nameController.text,
+                          name: nameController.text.trim(),
                           targetAmount: amount,
                           deadline: deadline,
                           createdDate: DateTime.now(),
@@ -275,7 +278,10 @@ class GoalsScreen extends StatelessWidget {
                   child: ElevatedButton(
                     onPressed: () async {
                       final amount = double.tryParse(amountController.text);
-                      if (amount == null || amount <= 0) return;
+                      if (amount == null || !amount.isFinite || amount <= 0) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a positive amount.')));
+                        return;
+                      }
                       await provider.contributeToGoal(goal.id, amount);
                       if (ctx.mounted) Navigator.pop(ctx);
                     },

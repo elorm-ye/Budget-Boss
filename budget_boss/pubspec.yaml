@@ -47,6 +47,7 @@ dependencies:
   share_plus: ^10.1.4
 
   # Security
+  crypto: ^3.0.7
   local_auth: ^2.3.0
   flutter_secure_storage: ^9.2.4
 
@@ -69,6 +70,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  sqflite_common_ffi: 2.3.6
+  sqlite3: ^2.9.4
 
 flutter:
   uses-material-design: true
@@ -78,4 +81,5 @@ flutter:
     - assets/images/
     - assets/icons/
     - assets/animations/
+    - assets/fonts/
 

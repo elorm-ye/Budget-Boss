@@ -13,31 +13,40 @@ import 'notification_service.dart';
 @pragma('vm:entry-point')
 void backgroundMessageHandler(SmsMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+  try {
+    await _recordBackgroundMessage(message);
+  } catch (error) {
+    debugPrint('Background SMS recording failed: ${error.runtimeType}');
+  }
+}
+
+Future<void> _recordBackgroundMessage(SmsMessage message) async {
   final body = message.body;
   final sender = message.address;
   if (body == null || sender == null) return;
-  
+
   final parser = SmsParserService.instance;
   if (!parser.isMomoSms(sender)) return;
-  
+
   final db = DatabaseService();
-  final isDup = await db.isDuplicate(body);
-  if (isDup) return;
-  
-  final timestamp = message.date != null 
-      ? DateTime.fromMillisecondsSinceEpoch(message.date!) 
+
+  final timestamp = message.date != null
+      ? DateTime.fromMillisecondsSinceEpoch(message.date!)
       : DateTime.now();
-      
+
   final parsed = parser.parseSms(body, sender, timestamp: timestamp);
   if (parsed == null) return;
-  
+
   final categories = await db.getCategories();
   final categorizer = CategorizationService.instance;
   categorizer.updateCategories(categories);
-  
-  final (catId, confidence) = categorizer.categorize(parsed.merchant, parsed.amount);
-  
+
+  final (catId, confidence) = categorizer.categorize(
+    parsed.merchant,
+    parsed.amount,
+    isCredit: parsed.type == TransactionType.credit,
+  );
+
   final transaction = Transaction(
     id: db.generateId(),
     amount: parsed.amount,
@@ -50,24 +59,28 @@ void backgroundMessageHandler(SmsMessage message) async {
     rawSms: parsed.rawSms,
     categoryConfidence: confidence,
   );
-  
-  await db.insertTransaction(transaction);
-  await db.updateBudgetSpending(transaction.categoryId, transaction.amount);
+
+  if (!await db.insertTransaction(transaction)) return;
 
   // Show notification if enabled in SharedPreferences
   final prefs = await SharedPreferences.getInstance();
-  final notifyEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
+  final notifyEnabled =
+      prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
   if (notifyEnabled) {
     final notifications = NotificationService.instance;
-    await notifications.initialize();
-    
+    try {
+      await notifications.initialize();
+    } catch (_) {
+      return;
+    }
+
     final formattedAmount = 'GH₵${transaction.amount.toStringAsFixed(2)}';
     final isCredit = transaction.type == TransactionType.credit;
     final title = isCredit ? 'Funds Received 💰' : 'Spent $formattedAmount 💸';
-    final notificationBody = isCredit 
-        ? 'Received $formattedAmount from ${transaction.merchant}' 
+    final notificationBody = isCredit
+        ? 'Received $formattedAmount from ${transaction.merchant}'
         : 'Recorded spending at ${transaction.merchant}';
-        
+
     await notifications.showTransactionNotification(
       title: title,
       body: notificationBody,
@@ -99,31 +112,37 @@ class SmsTrackingService {
 
     _telephony.listenIncomingSms(
       onNewMessage: (SmsMessage message) async {
-        final body = message.body;
-        final sender = message.address;
-        if (body != null && sender != null) {
-          final timestamp = message.date != null
-              ? DateTime.fromMillisecondsSinceEpoch(message.date!)
-              : DateTime.now();
-          final tx = await provider.processSms(
-            body,
-            sender,
-            timestamp: timestamp,
-          );
-          
-          if (tx != null && provider.notificationsEnabled) {
-            final formattedAmount = 'GH₵${tx.amount.toStringAsFixed(2)}';
-            final isCredit = tx.type == TransactionType.credit;
-            final title = isCredit ? 'Funds Received 💰' : 'Spent $formattedAmount 💸';
-            final notificationBody = isCredit
-                ? 'Received $formattedAmount from ${tx.merchant}'
-                : 'Recorded spending at ${tx.merchant}';
-                
-            await NotificationService.instance.showTransactionNotification(
-              title: title,
-              body: notificationBody,
+        try {
+          final body = message.body;
+          final sender = message.address;
+          if (body != null && sender != null) {
+            final timestamp = message.date != null
+                ? DateTime.fromMillisecondsSinceEpoch(message.date!)
+                : DateTime.now();
+            final tx = await provider.processSms(
+              body,
+              sender,
+              timestamp: timestamp,
             );
+
+            if (tx != null && provider.notificationsEnabled) {
+              final formattedAmount = 'GH₵${tx.amount.toStringAsFixed(2)}';
+              final isCredit = tx.type == TransactionType.credit;
+              final title = isCredit
+                  ? 'Funds Received 💰'
+                  : 'Spent $formattedAmount 💸';
+              final notificationBody = isCredit
+                  ? 'Received $formattedAmount from ${tx.merchant}'
+                  : 'Recorded spending at ${tx.merchant}';
+
+              await NotificationService.instance.showTransactionNotification(
+                title: title,
+                body: notificationBody,
+              );
+            }
           }
+        } catch (error) {
+          debugPrint('Foreground SMS recording failed: ${error.runtimeType}');
         }
       },
       onBackgroundMessage: backgroundMessageHandler,
@@ -154,12 +173,18 @@ class SmsTrackingService {
         final timestamp = message.date != null
             ? DateTime.fromMillisecondsSinceEpoch(message.date!)
             : DateTime.now();
-        final tx = await provider.processSms(body, sender, timestamp: timestamp);
+        final tx = await provider.processSms(
+          body,
+          sender,
+          timestamp: timestamp,
+          refresh: false,
+        );
         if (tx != null) {
           importCount++;
         }
       }
     }
+    if (importCount > 0) await provider.refreshDashboard();
     return importCount;
   }
 }

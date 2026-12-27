@@ -13,6 +13,8 @@ class LockScreen extends StatefulWidget {
   final String? setupPin;
   final ValueChanged<String>? onSetupComplete;
   final VoidCallback? onUnlocked;
+  final bool allowBiometric;
+  final bool allowPin;
 
   const LockScreen({
     super.key,
@@ -20,6 +22,8 @@ class LockScreen extends StatefulWidget {
     this.setupPin,
     this.onSetupComplete,
     this.onUnlocked,
+    this.allowBiometric = false,
+    this.allowPin = true,
   });
 
   @override
@@ -28,6 +32,9 @@ class LockScreen extends StatefulWidget {
 
 class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateMixin {
   String _input = '';
+  int _failedAttempts = 0;
+  DateTime? _retryAt;
+  bool _authenticating = false;
   bool _isError = false;
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
@@ -48,8 +55,8 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
         }
       });
 
-    if (widget.mode == LockScreenMode.verify) {
-      _triggerBiometricAuth();
+    if (widget.mode == LockScreenMode.verify && widget.allowBiometric) {
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _triggerBiometricAuth(); });
     }
   }
 
@@ -60,17 +67,26 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _triggerBiometricAuth() async {
-    final canAuth = await SecurityService.instance.canAuthenticateWithBiometrics();
-    if (canAuth) {
-      final success = await SecurityService.instance.authenticateWithBiometrics();
-      if (success && mounted) {
-        widget.onUnlocked?.call();
+    if (widget.mode != LockScreenMode.verify || !widget.allowBiometric || _authenticating) return;
+    _authenticating = true;
+    try {
+      final canAuth = await SecurityService.instance.canAuthenticateWithBiometrics();
+      if (canAuth) {
+        final success = await SecurityService.instance.authenticateWithBiometrics();
+        if (success && mounted) widget.onUnlocked?.call();
       }
+    } finally {
+      _authenticating = false;
     }
   }
 
   void _onKeyPress(String val) {
-    if (_input.length >= 4) return;
+    if (_input.length >= 4 || _authenticating ||
+        (widget.mode == LockScreenMode.verify && !widget.allowPin)) return;
+    if (_retryAt != null && DateTime.now().isBefore(_retryAt!)) {
+      setState(() => _isError = true);
+      return;
+    }
     setState(() {
       _input += val;
       _isError = false;
@@ -82,7 +98,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   void _onBackspace() {
-    if (_input.isEmpty) return;
+    if (_input.isEmpty || _input.length == 4 || _authenticating) return;
     setState(() {
       _input = _input.substring(0, _input.length - 1);
       _isError = false;
@@ -96,6 +112,11 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       if (matched) {
         widget.onUnlocked?.call();
       } else {
+        _failedAttempts++;
+        if (_failedAttempts >= 5) {
+          _retryAt = DateTime.now().add(const Duration(seconds: 30));
+          _failedAttempts = 0;
+        }
         _triggerError();
       }
     } else if (widget.mode == LockScreenMode.setup) {
@@ -104,9 +125,16 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       }
     } else if (widget.mode == LockScreenMode.confirmSetup) {
       if (_input == widget.setupPin) {
-        await SecurityService.instance.savePin(_input);
-        if (!mounted) return;
-        widget.onUnlocked?.call();
+        try {
+          await SecurityService.instance.savePin(_input);
+          if (!mounted) return;
+          widget.onUnlocked?.call();
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not save the PIN. Please retry.')));
+          _input = '';
+          setState(() {});
+        }
       } else {
         _triggerError();
       }
@@ -124,7 +152,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   String get _title {
     switch (widget.mode) {
       case LockScreenMode.verify:
-        return 'Enter PIN to Unlock';
+        return widget.allowPin ? 'Enter PIN to Unlock' : 'Unlock with Biometrics';
       case LockScreenMode.setup:
         return 'Create a 4-Digit PIN';
       case LockScreenMode.confirmSetup:
@@ -133,6 +161,9 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   String get _subtitle {
+    if (_retryAt != null && DateTime.now().isBefore(_retryAt!)) {
+      return 'Too many attempts. Wait 30 seconds.';
+    }
     if (_isError) {
       return widget.mode == LockScreenMode.confirmSetup
           ? 'PINs did not match. Try again.'
@@ -157,7 +188,10 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
           gradient: isDark ? AppColors.darkCardGradient : AppColors.heroGradient,
         ),
         child: SafeArea(
-          child: Column(
+          child: LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Spacer(),
@@ -231,7 +265,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
               const Spacer(),
               // Keypad
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 48),
+                padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 360 ? 24 : 48),
                 child: Column(
                   children: [
                     _buildRow(['1', '2', '3']),
@@ -246,7 +280,9 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
               ),
               const SizedBox(height: 48),
             ],
-          ),
+          )),
+            ),
+          )),
         ),
       ),
     );
@@ -264,7 +300,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         // Biometric trigger
-        widget.mode == LockScreenMode.verify
+        widget.mode == LockScreenMode.verify && widget.allowBiometric
             ? _buildIconButton(Icons.fingerprint_rounded, _triggerBiometricAuth)
             : const SizedBox(width: 64, height: 64),
         _buildKey('0'),
