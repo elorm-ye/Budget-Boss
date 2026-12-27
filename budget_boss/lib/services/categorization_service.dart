@@ -11,7 +11,11 @@ class CategorizationService {
   }
 
  
-  (String, double) categorize(String merchant, double amount) {
+  (String, double) categorize(String merchant, double amount, {bool isCredit = false}) {
+    if (isCredit) {
+      final income = _categories.where((c) => c.name == 'Income').firstOrNull;
+      if (income != null) return (income.id, 1.0);
+    }
     final lower = merchant.toLowerCase();
 
     for (final cat in _categories) {
@@ -28,6 +32,6 @@ class CategorizationService {
     }
 
     final otherCat = _categories.where((c) => c.name == 'Other').firstOrNull;
-    return (otherCat?.id ?? _categories.last.id, 0.1);
+    return (otherCat?.id ?? (_categories.isEmpty ? 'cat_12' : _categories.last.id), 0.1);
   }
 }

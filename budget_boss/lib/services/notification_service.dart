@@ -38,10 +38,11 @@ class NotificationService {
       channelDescription: 'Notifications for tracked mobile money transactions',
       importance: Importance.high,
       priority: Priority.high,
+      visibility: NotificationVisibility.private,
     );
     const details = NotificationDetails(android: androidDetails);
     await _notificationsPlugin.show(
-      DateTime.now().millisecond,
+      2 + (DateTime.now().millisecondsSinceEpoch % 2147483645),
       title,
       body,
       details,
@@ -71,7 +72,7 @@ class NotificationService {
       'Open Budget Boss to see your spending recap and budget status for today.',
       scheduledDate,
       details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.time,

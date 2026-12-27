@@ -12,8 +12,8 @@ class AppConstants {
   static const String currencyCode = 'GHS';
 
 
-  static const List<String> mtnSenders = ['MoMo', 'MTN', 'MTN MoMo', 'MobileMoney'];
-  static const List<String> vodafoneSenders = ['Vodafone', 'VodaCash', 'Vodafone Cash'];
+  static const List<String> mtnSenders = ['MoMo', 'MTN', 'MTN MoMo', 'MTN Mobile Money', 'MobileMoney'];
+  static const List<String> vodafoneSenders = ['Vodafone', 'VodaCash', 'Vodafone Cash', 'Telecel', 'Telecel Cash', 'TelecelCash'];
   static const List<String> airtelTigoSenders = ['AirtelTigo', 'AT Money', 'AirtelTigo Money'];
 
   static List<String> get allMomoSenders => [

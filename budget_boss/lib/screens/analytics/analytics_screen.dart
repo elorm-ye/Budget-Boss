@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../providers/app_provider.dart';
+import '../../models/analytics_summary.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 
@@ -22,6 +23,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget build(BuildContext context) {
     return Consumer<AppProvider>(
       builder: (context, provider, _) {
+        final summary = AnalyticsSummary.fromTransactions(
+          provider.transactions, AnalyticsPeriod.values[_selectedPeriod],
+        );
         return CustomScrollView(
           physics: const BouncingScrollPhysics(),
           slivers: [
@@ -51,25 +55,25 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
             
             SliverToBoxAdapter(
-              child: _IncomeVsExpenseCard(provider: provider),
+              child: _IncomeVsExpenseCard(summary: summary),
             ),
 
             
             SliverToBoxAdapter(
-              child: _SpendingPieChart(provider: provider),
+              child: _SpendingPieChart(provider: provider, summary: summary),
             ),
 
             
             SliverToBoxAdapter(
-              child: _TopMerchantsCard(provider: provider),
+              child: _TopMerchantsCard(merchants: summary.merchants),
             ),
 
             
-            SliverToBoxAdapter(
+            if (_selectedPeriod == 0) SliverToBoxAdapter(
               child: _FinanceAdvisorCard(provider: provider),
             ),
 
-            SliverToBoxAdapter(
+            if (_selectedPeriod == 0) SliverToBoxAdapter(
               child: _InsightsCard(provider: provider),
             ),
 
@@ -118,13 +122,13 @@ class _PeriodTab extends StatelessWidget {
 }
 
 class _IncomeVsExpenseCard extends StatelessWidget {
-  final AppProvider provider;
-  const _IncomeVsExpenseCard({required this.provider});
+  final AnalyticsSummary summary;
+  const _IncomeVsExpenseCard({required this.summary});
 
   @override
   Widget build(BuildContext context) {
-    final income = provider.totalIncomeThisMonth;
-    final expenses = provider.totalSpendingThisMonth;
+    final income = summary.income;
+    final expenses = summary.expenses;
     final net = income - expenses;
 
     return GlassCard(
@@ -214,11 +218,12 @@ class _FlowItem extends StatelessWidget {
 
 class _SpendingPieChart extends StatelessWidget {
   final AppProvider provider;
-  const _SpendingPieChart({required this.provider});
+  final AnalyticsSummary summary;
+  const _SpendingPieChart({required this.provider, required this.summary});
 
   @override
   Widget build(BuildContext context) {
-    final spending = provider.spendingByCategory;
+    final spending = summary.spending;
     if (spending.isEmpty) {
       return GlassCard(
         margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -281,7 +286,7 @@ class _SpendingPieChart extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           // Legend
-          ...entries.asMap().entries.take(6).map((e) {
+          ...entries.asMap().entries.map((e) {
             final idx = e.key;
             final entry = e.value;
             final cat = provider.getCategoryById(entry.key);
@@ -316,16 +321,12 @@ class _SpendingPieChart extends StatelessWidget {
 }
 
 class _TopMerchantsCard extends StatelessWidget {
-  final AppProvider provider;
-  const _TopMerchantsCard({required this.provider});
+  final List<Map<String, dynamic>> merchants;
+  const _TopMerchantsCard({required this.merchants});
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: provider.getTopMerchants(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.isEmpty) return const SizedBox();
-        final merchants = snapshot.data!;
+    if (merchants.isEmpty) return const SizedBox();
         final maxAmount = (merchants.first['total'] as num).toDouble();
 
         return GlassCard(
@@ -372,8 +373,6 @@ class _TopMerchantsCard extends StatelessWidget {
             ],
           ),
         );
-      },
-    );
   }
 }
 
@@ -481,7 +480,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
     } else if (totalBudget > 0) {
       targetMonthly = totalBudget;
     } else {
-      targetMonthly = 1500.0;
+      targetMonthly = 0.0;
     }
 
     final targetWeekly = targetMonthly / 4.33;
@@ -514,7 +513,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
       tipIcon = Icons.speed_rounded;
     } else {
       tipTitle = 'On Track!';
-      tipBody = 'Outstanding financial discipline! You are well within your limits. You can safely spend up to GH₵${targetDailyRemaining.toStringAsFixed(0)} per day.';
+      tipBody = 'Outstanding financial discipline! You are well within your limits. Based on your recorded income and expenses, aim for GH₵${targetDailyRemaining.toStringAsFixed(0)} per day.';
       tipColor = AppColors.credit;
       tipIcon = Icons.check_circle_outline_rounded;
     }

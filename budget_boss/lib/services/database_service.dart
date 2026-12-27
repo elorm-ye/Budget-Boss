@@ -13,11 +13,17 @@ class DatabaseService {
   DatabaseService._internal();
 
   Database? _database;
+  Future<Database>? _opening;
   final _uuid = const Uuid();
 
   Future<Database> get database async {
-    _database ??= await _initDatabase();
-    return _database!;
+    if (_database != null) return _database!;
+    final opening = _opening ??= _initDatabase();
+    try {
+      return _database = await opening;
+    } finally {
+      if (identical(_opening, opening)) _opening = null;
+    }
   }
 
   Future<Database> _initDatabase() async {
@@ -142,20 +148,45 @@ class DatabaseService {
   }
 
 
-  Future<void> insertTransaction(Transaction transaction) async {
+  static void _requirePositive(double amount) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError.value(amount, 'amount', 'Must be positive and finite');
+    }
+  }
+
+  /// Insert once and update budget totals in the same SQLite transaction.
+  /// Distinct payments with the same wording at different times are retained.
+  Future<bool> insertTransaction(Transaction transaction) async {
+    _requirePositive(transaction.amount);
     final db = await database;
-    await db.insert('transactions', transaction.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    return db.transaction((txn) async {
+      final rawSms = transaction.rawSms;
+      if (rawSms != null) {
+        final date = transaction.date;
+        final duplicates = await txn.query(
+          'transactions', columns: ['id'],
+          where: 'rawSms = ? AND provider = ? AND date >= ? AND date <= ?',
+          whereArgs: [
+            rawSms, transaction.provider.index,
+            date.subtract(const Duration(minutes: 2)).toIso8601String(),
+            date.add(const Duration(minutes: 2)).toIso8601String(),
+          ], limit: 1,
+        );
+        if (duplicates.isNotEmpty) return false;
+      }
+      final existing = await txn.query('transactions', columns: ['id'],
+          where: 'id = ?', whereArgs: [transaction.id], limit: 1);
+      if (existing.isNotEmpty) return false;
+      await txn.insert('transactions', transaction.toMap());
+      await _recalculate(txn);
+      return true;
+    });
   }
 
   Future<void> insertTransactions(List<Transaction> transactions) async {
-    final db = await database;
-    final batch = db.batch();
-    for (final t in transactions) {
-      batch.insert('transactions', t.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.ignore);
+    for (final transaction in transactions) {
+      await insertTransaction(transaction);
     }
-    await batch.commit(noResult: true);
   }
 
   Future<List<Transaction>> getTransactions({
@@ -211,14 +242,21 @@ class DatabaseService {
   }
 
   Future<void> updateTransaction(Transaction transaction) async {
+    _requirePositive(transaction.amount);
     final db = await database;
-    await db.update('transactions', transaction.toMap(),
-        where: 'id = ?', whereArgs: [transaction.id]);
+    await db.transaction((txn) async {
+      await txn.update('transactions', transaction.toMap(),
+          where: 'id = ?', whereArgs: [transaction.id]);
+      await _recalculate(txn);
+    });
   }
 
   Future<void> deleteTransaction(String id) async {
     final db = await database;
-    await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
+      await _recalculate(txn);
+    });
   }
 
   Future<int> getTransactionCount() async {
@@ -226,18 +264,6 @@ class DatabaseService {
     final result = await db.rawQuery('SELECT COUNT(*) as count FROM transactions');
     return Sqflite.firstIntValue(result) ?? 0;
   }
-
-  Future<bool> isDuplicate(String rawSms) async {
-    final db = await database;
-    final result = await db.query(
-      'transactions',
-      where: 'rawSms = ?',
-      whereArgs: [rawSms],
-      limit: 1,
-    );
-    return result.isNotEmpty;
-  }
-
 
   Future<double> getTotalSpending({DateTime? startDate, DateTime? endDate}) async {
     final db = await database;
@@ -254,7 +280,7 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      'SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE $where',
+      'SELECT COALESCE(ROUND(SUM(amount), 2), 0) as total FROM transactions WHERE $where',
       args,
     );
     return (result.first['total'] as num).toDouble();
@@ -275,7 +301,7 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      'SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE $where',
+      'SELECT COALESCE(ROUND(SUM(amount), 2), 0) as total FROM transactions WHERE $where',
       args,
     );
     return (result.first['total'] as num).toDouble();
@@ -299,8 +325,8 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      '''SELECT categoryId, SUM(amount) as total 
-         FROM transactions WHERE $where 
+      '''SELECT categoryId, ROUND(SUM(amount), 2) as total
+         FROM transactions WHERE $where
          GROUP BY categoryId ORDER BY total DESC''',
       args,
     );
@@ -319,9 +345,9 @@ class DatabaseService {
   }) async {
     final db = await database;
     final result = await db.rawQuery(
-      '''SELECT DATE(date) as day, SUM(amount) as total 
-         FROM transactions 
-         WHERE type = ${TransactionType.debit.index} 
+      '''SELECT DATE(date) as day, ROUND(SUM(amount), 2) as total
+         FROM transactions
+         WHERE type = ${TransactionType.debit.index}
            AND date >= ? AND date <= ?
          GROUP BY DATE(date) ORDER BY day ASC''',
       [startDate.toIso8601String(), endDate.toIso8601String()],
@@ -348,8 +374,8 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      '''SELECT merchant, SUM(amount) as total, COUNT(*) as count 
-         FROM transactions WHERE $where 
+      '''SELECT merchant, ROUND(SUM(amount), 2) as total, COUNT(*) as count
+         FROM transactions WHERE $where
          GROUP BY merchant ORDER BY total DESC LIMIT ?''',
       [...args, limit],
     );
@@ -367,22 +393,32 @@ class DatabaseService {
 
 
   Future<void> insertBudget(Budget budget) async {
+    _requirePositive(budget.amount);
     final db = await database;
-    await db.insert('budgets', budget.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.transaction((txn) async {
+      await txn.insert('budgets', budget.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+      await _recalculate(txn);
+    });
   }
 
   Future<List<Budget>> getBudgets({bool activeOnly = false}) async {
     final db = await database;
-    String? where = activeOnly ? 'isActive = 1' : null;
-    final maps = await db.query('budgets', where: where, orderBy: 'startDate DESC');
+    final now = DateTime.now().toIso8601String();
+    final maps = await db.query('budgets',
+        where: activeOnly ? 'isActive = 1 AND startDate <= ? AND endDate >= ?' : null,
+        whereArgs: activeOnly ? [now, now] : null,
+        orderBy: 'startDate DESC');
     return maps.map((m) => Budget.fromMap(m)).toList();
   }
 
   Future<void> updateBudget(Budget budget) async {
+    _requirePositive(budget.amount);
     final db = await database;
-    await db.update('budgets', budget.toMap(),
-        where: 'id = ?', whereArgs: [budget.id]);
+    await db.transaction((txn) async {
+      await txn.update('budgets', budget.toMap(),
+          where: 'id = ?', whereArgs: [budget.id]);
+      await _recalculate(txn);
+    });
   }
 
   Future<void> deleteBudget(String id) async {
@@ -390,36 +426,27 @@ class DatabaseService {
     await db.delete('budgets', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<void> updateBudgetSpending(String categoryId, double additionalSpent) async {
-    final db = await database;
-    await db.rawUpdate(
-      '''UPDATE budgets SET spent = spent + ? 
-         WHERE categoryId = ? AND isActive = 1''',
-      [additionalSpent, categoryId],
-    );
-  }
-
-
   Future<void> recalculateBudgetSpending() async {
     final db = await database;
-    final budgets = await getBudgets(activeOnly: true);
-
-    for (final budget in budgets) {
-      final result = await db.rawQuery(
-        '''SELECT COALESCE(SUM(amount), 0) as total 
-           FROM transactions 
-           WHERE categoryId = ? AND type = ${TransactionType.debit.index}
-             AND date >= ? AND date <= ?''',
-        [budget.categoryId, budget.startDate.toIso8601String(), budget.endDate.toIso8601String()],
-      );
-      final spent = (result.first['total'] as num).toDouble();
-      await db.update('budgets', {'spent': spent},
-          where: 'id = ?', whereArgs: [budget.id]);
-    }
+    await db.transaction(_recalculate);
   }
 
+  Future<void> _recalculate(DatabaseExecutor db) async {
+    await db.rawUpdate("""
+      UPDATE budgets
+      SET spent = COALESCE((
+        SELECT ROUND(SUM(transactions.amount), 2)
+        FROM transactions
+        WHERE transactions.categoryId = budgets.categoryId
+          AND transactions.type = ?
+          AND transactions.date >= budgets.startDate
+          AND transactions.date <= budgets.endDate
+      ), 0)
+      """, [TransactionType.debit.index]);
+  }
 
   Future<void> insertSavingsGoal(SavingsGoal goal) async {
+    _requirePositive(goal.targetAmount);
     final db = await database;
     await db.insert('savings_goals', goal.toMap(),
         conflictAlgorithm: ConflictAlgorithm.replace);
@@ -432,6 +459,7 @@ class DatabaseService {
   }
 
   Future<void> updateSavingsGoal(SavingsGoal goal) async {
+    _requirePositive(goal.targetAmount);
     final db = await database;
     await db.update('savings_goals', goal.toMap(),
         where: 'id = ?', whereArgs: [goal.id]);
@@ -443,9 +471,10 @@ class DatabaseService {
   }
 
   Future<void> addToSavingsGoal(String goalId, double amount) async {
+    _requirePositive(amount);
     final db = await database;
     await db.rawUpdate(
-      'UPDATE savings_goals SET currentAmount = currentAmount + ? WHERE id = ?',
+      'UPDATE savings_goals SET currentAmount = ROUND(currentAmount + ?, 2) WHERE id = ?',
       [amount, goalId],
     );
   }

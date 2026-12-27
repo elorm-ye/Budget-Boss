@@ -26,6 +26,8 @@ class AppProvider extends ChangeNotifier {
   double _totalIncomeThisMonth = 0;
   Map<String, double> _spendingByCategory = {};
   bool _isLoading = true;
+  String? _loadError;
+  Future<void> _refreshQueue = Future.value();
   bool _isDarkMode = false;
   bool _notificationsEnabled = true;
   bool _dailySummaryEnabled = false;
@@ -43,6 +45,7 @@ class AppProvider extends ChangeNotifier {
   double get totalIncomeThisMonth => _totalIncomeThisMonth;
   Map<String, double> get spendingByCategory => _spendingByCategory;
   bool get isLoading => _isLoading;
+  String? get loadError => _loadError;
   bool get isDarkMode => _isDarkMode;
   bool get notificationsEnabled => _notificationsEnabled;
   bool get dailySummaryEnabled => _dailySummaryEnabled;
@@ -53,29 +56,41 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> initialize() async {
     _isLoading = true;
+    _loadError = null;
     notifyListeners();
-
-    final prefs = await SharedPreferences.getInstance();
-    _isDarkMode = prefs.getBool(AppConstants.keyDarkMode) ?? false;
-    _notificationsEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
-    _dailySummaryEnabled = prefs.getBool(AppConstants.keyDailySummaryEnabled) ?? false;
-    _biometricEnabled = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
-    _pinEnabled = prefs.getBool(AppConstants.keyPinEnabled) ?? false;
-
-    _categories = await _db.getCategories();
-    _categorizer.updateCategories(_categories);
-    await refreshDashboard();
-
-    _isLoading = false;
-    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _isDarkMode = prefs.getBool(AppConstants.keyDarkMode) ?? false;
+      _notificationsEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
+      _dailySummaryEnabled = prefs.getBool(AppConstants.keyDailySummaryEnabled) ?? false;
+      _biometricEnabled = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
+      _pinEnabled = prefs.getBool(AppConstants.keyPinEnabled) ?? false;
+      _categories = await _db.getCategories();
+      _categorizer.updateCategories(_categories);
+      await _db.recalculateBudgetSpending();
+      await refreshDashboard();
+    } catch (error) {
+      _loadError = 'Could not load your local records. Please retry.';
+      debugPrint('Budget Boss initialization failed: ${error.runtimeType}');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
-  Future<void> refreshDashboard() async {
+  Future<void> refreshDashboard() {
+    final next = _refreshQueue.catchError((Object _) {}).then((_) => _refresh());
+    _refreshQueue = next;
+    return next;
+  }
+
+  Future<void> _refresh() async {
     final now = DateTime.now();
     final monthStart = DateTime(now.year, now.month, 1);
-    final monthEnd = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+    final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1));
 
-    _recentTransactions = await _db.getTransactions(limit: 10);
+    _transactions = await _db.getTransactions();
+    _recentTransactions = _transactions.take(10).toList();
     _budgets = await _db.getBudgets(activeOnly: true);
     _goals = await _db.getSavingsGoals();
     _currentBalance = await _db.getLastKnownBalance();
@@ -101,12 +116,10 @@ class AppProvider extends ChangeNotifier {
     return _transactions;
   }
 
-  Future<void> addTransaction(Transaction transaction) async {
-    await _db.insertTransaction(transaction);
-    if (transaction.type == TransactionType.debit) {
-      await _db.updateBudgetSpending(transaction.categoryId, transaction.amount);
-    }
-    await refreshDashboard();
+  Future<bool> addTransaction(Transaction transaction, {bool refresh = true}) async {
+    final inserted = await _db.insertTransaction(transaction);
+    if (inserted && refresh) await refreshDashboard();
+    return inserted;
   }
 
   Future<void> addManualTransaction({
@@ -124,26 +137,26 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> updateTransaction(Transaction transaction) async {
     await _db.updateTransaction(transaction);
-    await _db.recalculateBudgetSpending();
     await refreshDashboard();
   }
 
   Future<void> deleteTransaction(String id) async {
     await _db.deleteTransaction(id);
-    await _db.recalculateBudgetSpending();
     await refreshDashboard();
   }
 
-  Future<Transaction?> processSms(String body, String sender, {DateTime? timestamp}) async {
+  Future<Transaction?> processSms(String body, String sender, {DateTime? timestamp, bool refresh = true}) async {
     if (!_parser.isMomoSms(sender)) return null;
-
-    final isDup = await _db.isDuplicate(body);
-    if (isDup) return null;
 
     final parsed = _parser.parseSms(body, sender, timestamp: timestamp);
     if (parsed == null) return null;
 
-    final (catId, confidence) = _categorizer.categorize(parsed.merchant, parsed.amount);
+    // Categories may still be initializing when the first live SMS arrives.
+    final categories = await _db.getCategories();
+    _categorizer.updateCategories(categories);
+    final (catId, confidence) = _categorizer.categorize(
+      parsed.merchant, parsed.amount, isCredit: parsed.type == TransactionType.credit,
+    );
 
     final transaction = Transaction(
       id: _db.generateId(),
@@ -158,14 +171,12 @@ class AppProvider extends ChangeNotifier {
       categoryConfidence: confidence,
     );
 
-    await addTransaction(transaction);
-    return transaction;
+    return await addTransaction(transaction, refresh: refresh) ? transaction : null;
   }
 
 
   Future<void> addBudget(Budget budget) async {
     await _db.insertBudget(budget);
-    await _db.recalculateBudgetSpending();
     _budgets = await _db.getBudgets(activeOnly: true);
     notifyListeners();
   }
@@ -236,7 +247,7 @@ class AppProvider extends ChangeNotifier {
     return _db.getTopMerchants(
       limit: limit,
       startDate: DateTime(now.year, now.month, 1),
-      endDate: DateTime(now.year, now.month + 1, 0),
+      endDate: DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1)),
     );
   }
 
@@ -256,44 +267,53 @@ class AppProvider extends ChangeNotifier {
     await prefs.setBool(AppConstants.keyDarkMode, _isDarkMode);
   }
 
-  void toggleNotifications() async {
-    _notificationsEnabled = !_notificationsEnabled;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.keyNotificationsEnabled, _notificationsEnabled);
-    if (_notificationsEnabled) {
-      await NotificationService.instance.requestPermission();
-      if (_dailySummaryEnabled) {
-        await NotificationService.instance.scheduleDailySummary();
+  Future<bool> toggleNotifications() async {
+    final enabled = !_notificationsEnabled;
+    try {
+      final notifications = NotificationService.instance;
+      if (enabled && !await notifications.requestPermission()) return false;
+      if (enabled && _dailySummaryEnabled) {
+        await notifications.scheduleDailySummary();
+      } else if (!enabled) {
+        await notifications.cancelDailySummary();
       }
-    } else {
-      await NotificationService.instance.cancelDailySummary();
-    }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppConstants.keyNotificationsEnabled, enabled);
+      _notificationsEnabled = enabled;
+      notifyListeners();
+      return true;
+    } catch (_) { return false; }
   }
 
-  void toggleDailySummary() async {
-    _dailySummaryEnabled = !_dailySummaryEnabled;
-    notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.keyDailySummaryEnabled, _dailySummaryEnabled);
-    if (_dailySummaryEnabled && _notificationsEnabled) {
-      await NotificationService.instance.scheduleDailySummary();
-    } else {
-      await NotificationService.instance.cancelDailySummary();
-    }
+  Future<bool> toggleDailySummary() async {
+    final enabled = !_dailySummaryEnabled;
+    try {
+      final notifications = NotificationService.instance;
+      if (enabled) {
+        if (!_notificationsEnabled || !await notifications.requestPermission()) return false;
+        await notifications.scheduleDailySummary();
+      } else {
+        await notifications.cancelDailySummary();
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(AppConstants.keyDailySummaryEnabled, enabled);
+      _dailySummaryEnabled = enabled;
+      notifyListeners();
+      return true;
+    } catch (_) { return false; }
   }
 
-  void setPinEnabled(bool enabled) async {
-    _pinEnabled = enabled;
-    notifyListeners();
+  Future<void> setPinEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.keyPinEnabled, enabled);
+    _pinEnabled = enabled;
+    notifyListeners();
   }
 
-  void setBiometricEnabled(bool enabled) async {
-    _biometricEnabled = enabled;
-    notifyListeners();
+  Future<void> setBiometricEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.keyBiometricEnabled, enabled);
+    _biometricEnabled = enabled;
+    notifyListeners();
   }
 }

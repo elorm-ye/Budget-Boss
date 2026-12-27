@@ -1,102 +1,125 @@
 import '../models/transaction.dart';
 import '../core/constants/app_constants.dart';
 
+/// Conservative, offline parser. Unknown, failed and ambiguous messages are
+/// left untouched; a balance notice is not a financial transaction.
 class SmsParserService {
   SmsParserService._();
   static final SmsParserService instance = SmsParserService._();
 
-  bool isMomoSms(String sender) {
-    final s = sender.trim().toLowerCase();
-    return AppConstants.allMomoSenders.any((id) => s.contains(id.toLowerCase()));
-  }
+  static String _normalizeSender(String sender) =>
+      sender.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+
+  bool isMomoSms(String sender) =>
+      detectProvider(sender) != MomoProvider.unknown;
 
   MomoProvider detectProvider(String sender) {
-    final s = sender.trim().toLowerCase();
-    if (AppConstants.mtnSenders.any((id) => s.contains(id.toLowerCase()))) return MomoProvider.mtn;
-    if (AppConstants.vodafoneSenders.any((id) => s.contains(id.toLowerCase()))) return MomoProvider.vodafone;
-    if (AppConstants.airtelTigoSenders.any((id) => s.contains(id.toLowerCase()))) return MomoProvider.airtelTigo;
+    final s = _normalizeSender(sender);
+    bool matches(List<String> ids) =>
+        ids.any((id) => s == _normalizeSender(id));
+    if (matches(AppConstants.mtnSenders)) return MomoProvider.mtn;
+    if (matches(AppConstants.vodafoneSenders)) return MomoProvider.vodafone;
+    if (matches(AppConstants.airtelTigoSenders)) return MomoProvider.airtelTigo;
     return MomoProvider.unknown;
   }
 
-  ParsedTransaction? parseSms(String body, String sender, {DateTime? timestamp}) {
-    try {
-      final provider = detectProvider(sender);
-      final type = _detectType(body);
-      final amount = _extractAmount(body);
-      final balance = _extractBalance(body);
-      final merchant = _extractMerchant(body, type);
-      if (amount == null) return null;
-      return ParsedTransaction(
-        amount: amount, type: type, balance: balance,
-        merchant: merchant ?? 'Unknown', provider: provider,
-        rawSms: body, timestamp: timestamp ?? DateTime.now(),
-      );
-    } catch (_) { return null; }
+  static const _currency = r'(?:GH(?:S|C|₵|¢)|GHS)';
+  static const _number =
+      r'((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)(?![\d,]|\.\d)';
+  static final _notCompleted = RegExp(
+    r'\b(?:failed|unsuccessful|declined|cancelled|canceled|pending|insufficient|otp|verification code|request(?:ed)? to pay|payment request)\b',
+    caseSensitive: false,
+  );
+  static final _credit = RegExp(
+    r'\b(?:received|credited|deposited|deposit(?:ed)? of|refund(?:ed)? to (?:you|your)|reversal credited)\b',
+    caseSensitive: false,
+  );
+  static final _debit = RegExp(
+    r'\b(?:sent|paid|transferred|debited|payment (?:of|made)|cash out|cash withdrawal|withdrew|withdrawn|airtime (?:purchase|top.up)|bundle (?:purchase|activation))\b',
+    caseSensitive: false,
+  );
+
+  ParsedTransaction? parseSms(
+    String body,
+    String sender, {
+    DateTime? timestamp,
+  }) {
+    final provider = detectProvider(sender);
+    if (provider == MomoProvider.unknown || _notCompleted.hasMatch(body))
+      return null;
+
+    // Ignore footer text containing the remaining balance or fee when identifying direction.
+    final cutoff = RegExp(
+      r'\b(?:new |available |current |wallet )?bal(?:ance)?\s*(?=[:=]|is\b|GH[S₵C¢]|[0-9])|\b(?:fee|charges?)\s*(?=[:=]|GH[S₵C¢]|[0-9])',
+      caseSensitive: false,
+    ).firstMatch(body);
+    final transactionText = cutoff == null
+        ? body
+        : body.substring(0, cutoff.start);
+    final credit = _credit.firstMatch(transactionText);
+    final debit = _debit.firstMatch(transactionText);
+    if ((credit == null && debit == null) || (credit != null && debit != null))
+      return null;
+    final type = credit != null
+        ? TransactionType.credit
+        : TransactionType.debit;
+
+    // Amount must be in the transaction portion, not the remaining balance/fee.
+    final anchored = RegExp(
+      r'\b(?:amount\s*[:=]?\s*|sent\s+|received\s+|paid\s+|transferred\s+|credited\s+|debited\s+|payment\s+(?:of|made\s+for)\s+|cash\s+(?:out|withdrawal)\s+(?:of\s+)?|withdrawn\s+|withdrew\s+|airtime\s+purchase\s+(?:of\s+)?|bundle\s+purchase\s+(?:of\s+)?|deposit\s+of\s+)' +
+          '$_currency\\s*' +
+          _number,
+      caseSensitive: false,
+    );
+    final currencyAmount = RegExp(
+      '$_currency\\s*$_number',
+      caseSensitive: false,
+    );
+    final amounts = currencyAmount.allMatches(transactionText).toList();
+    final match = anchored.firstMatch(transactionText);
+    // A single, explicitly denominated amount is safe to accept with a known direction.
+    final amount = _parseNumber(
+      match?.group(1) ?? (amounts.length == 1 ? amounts.single.group(1) : null),
+    );
+    if (amount == null || amount <= 0) return null;
+
+    final balanceMatch = RegExp(
+      r'\b(?:balance|bal)\s*(?:[:=]\s*|is\s+)?' +
+          '(?:$_currency\\s*)?' +
+          _number,
+      caseSensitive: false,
+    ).firstMatch(body);
+
+    return ParsedTransaction(
+      amount: amount,
+      type: type,
+      balance: _parseNumber(balanceMatch?.group(1)),
+      merchant: _extractMerchant(transactionText, type),
+      provider: provider,
+      rawSms: body,
+      timestamp: timestamp ?? DateTime.now(),
+    );
   }
 
-  TransactionType _detectType(String body) {
-    final l = body.toLowerCase();
-    for (final kw in ['received', 'credited', 'deposit', 'refund', 'reversal']) {
-      if (l.contains(kw)) return TransactionType.credit;
-    }
-    return TransactionType.debit;
+  static double? _parseNumber(String? text) {
+    final value = text == null
+        ? null
+        : double.tryParse(text.replaceAll(',', ''));
+    return value != null && value.isFinite ? value : null;
   }
 
-  // Note: Anchored amount patterns need validation against real SMS samples from MTN/Vodafone/AirtelTigo.
-  double? _extractAmount(String body) {
-    final anchoredPatterns = [
-      RegExp(r'(?:you have\s+)?(?:sent|received|paid|transferred|credited|debited)\s+.*?(?:GH[S₵C]?|Ghc)\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
-      RegExp(r'amount[:\s]+(?:GH[S₵C]?|Ghc)?\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
-    ];
-    for (final p in anchoredPatterns) {
-      final m = p.firstMatch(body);
-      if (m != null) {
-        final v = double.tryParse(m.group(1)!.replaceAll(',', ''));
-        if (v != null && v > 0) return v;
-      }
-    }
-
-    final fallbackPatterns = [
-      RegExp(r'GH[S₵C]?\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
-      RegExp(r'Ghc\s*([0-9,]+\.?[0-9]*)', caseSensitive: false),
-    ];
-    for (final p in fallbackPatterns) {
-      final m = p.firstMatch(body);
-      if (m != null) {
-        final v = double.tryParse(m.group(1)!.replaceAll(',', ''));
-        if (v != null && v > 0) return v;
-      }
-    }
-    return null;
-  }
-
-  double? _extractBalance(String body) {
-    final patterns = [
-      RegExp(r'balance[:\s]+(?:is\s+)?(?:GH[S₵C]?\s*)?([0-9,]+\.?[0-9]*)', caseSensitive: false),
-      RegExp(r'bal[:\s]+(?:GH[S₵C]?\s*)?([0-9,]+\.?[0-9]*)', caseSensitive: false),
-    ];
-    for (final p in patterns) {
-      final m = p.firstMatch(body);
-      if (m != null) return double.tryParse(m.group(1)!.replaceAll(',', ''));
-    }
-    return null;
-  }
-
-  String? _extractMerchant(String body, TransactionType type) {
+  String _extractMerchant(String body, TransactionType type) {
     final l = body.toLowerCase();
     if (l.contains('airtime') || l.contains('bundle')) return 'Airtime/Data';
-    if (l.contains('cash out') || l.contains('withdraw')) return 'Cash Withdrawal';
-
-    final pattern = type == TransactionType.debit
-        ? RegExp(r'(?:sent to|paid to)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false)
-        : RegExp(r'(?:received from)\s+([A-Za-z\s]{2,30}?)(?:\.|,|with|on|$)', caseSensitive: false);
-
-    final m = pattern.firstMatch(body);
-    if (m != null) {
-      final name = m.group(1)!.trim();
-      if (name.isNotEmpty) return name;
-    }
-    return null;
+    if (l.contains('cash out') || l.contains('withdraw'))
+      return 'Cash Withdrawal';
+    final separator = type == TransactionType.debit ? 'to' : 'from';
+    final pattern = RegExp(
+      '\\b$separator\\s+(.+?)(?=\\.(?:\\s|\$)|,\\s|;|\\s+(?:with|on|at|new|available|current|balance|fee|transaction|reference)\\b|\$)',
+      caseSensitive: false,
+    );
+    final name = pattern.firstMatch(body)?.group(1)?.trim();
+    return name == null || name.isEmpty ? 'Unknown' : name;
   }
 }
 
@@ -110,8 +133,12 @@ class ParsedTransaction {
   final DateTime timestamp;
 
   ParsedTransaction({
-    required this.amount, required this.type, this.balance,
-    required this.merchant, required this.provider,
-    required this.rawSms, required this.timestamp,
+    required this.amount,
+    required this.type,
+    this.balance,
+    required this.merchant,
+    required this.provider,
+    required this.rawSms,
+    required this.timestamp,
   });
 }

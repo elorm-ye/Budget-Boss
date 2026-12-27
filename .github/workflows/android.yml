@@ -29,6 +29,8 @@ jobs:
           flutter-version: '3.41.9'
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Install SQLite test library
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter test
       - name: Build development-signed release APK
         run: |
@@ -59,6 +61,7 @@ jobs:
     needs: build
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: budget-boss-android
@@ -75,12 +78,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            adb install dist/budget-boss.apk
-            adb shell am start -W -n com.budgetboss.budget_boss/.MainActivity
-            sleep 15
-            adb shell pidof com.budgetboss.budget_boss
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep com.budgetboss.budget_boss
+          script: python3 budget_boss/tool/android_preview_smoke.py
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: preview
@@ -111,7 +109,7 @@ jobs:
           cd dist
           sha256sum --check budget-boss.apk.sha256
           printf '%s\n\n%s\n\n%s\n' \
-            "Early Android preview of Budget Boss. Download budget-boss.apk. App startup was checked on an Android emulator; provider-specific SMS formats, biometric authentication and real financial calculations require further device testing." \
+            "Early Android preview of Budget Boss. Download budget-boss.apk. The actual APK passed Android emulator onboarding and activity navigation checks; synthetic tests cover parsing, date filters and financial record calculations. Provider-specific real SMS and biometric hardware require further device testing." \
             "This is a development-signed build, not a production or Play Store release. Later differently signed builds may not upgrade in place. Uninstalling can erase local financial records; export records before removing an existing installation. Only grant SMS access to a build you trust." \
             "Source commit: $GITHUB_SHA. The .sha256 file verifies the download." > notes.md
           gh release create "$tag" budget-boss.apk budget-boss.apk.sha256 --target "$GITHUB_SHA" --title "Budget Boss • Android Preview ($GITHUB_RUN_NUMBER)" --notes-file notes.md --latest

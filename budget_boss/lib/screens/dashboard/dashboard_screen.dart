@@ -4,6 +4,7 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
+import '../../services/export_service.dart';
 import '../settings/settings_screen.dart';
 import '../goals/goals_screen.dart' show resolveGoalIcon;
 import 'package:intl/intl.dart';
@@ -18,6 +19,16 @@ class DashboardScreen extends StatelessWidget {
       builder: (context, provider, _) {
         if (provider.isLoading) {
           return const Center(child: CircularProgressIndicator());
+        }
+        if (provider.loadError != null) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(provider.loadError!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              ElevatedButton(onPressed: provider.initialize, child: const Text('Retry')),
+            ]),
+          ));
         }
         return RefreshIndicator(
           onRefresh: provider.refreshDashboard,
@@ -87,13 +98,13 @@ class DashboardScreen extends StatelessWidget {
               
               if (provider.budgets.isNotEmpty)
                 SliverToBoxAdapter(
-                  child: _BudgetOverview(budgets: provider.budgets, provider: provider),
+                  child: _BudgetOverview(budgets: provider.budgets, provider: provider, onManage: () => onSwitchTab?.call(2)),
                 ),
 
               
               if (provider.goals.isNotEmpty)
                 SliverToBoxAdapter(
-                  child: _GoalsPreview(goals: provider.goals),
+                  child: _GoalsPreview(goals: provider.goals, onViewAll: () => onSwitchTab?.call(3)),
                 ),
 
               
@@ -101,9 +112,7 @@ class DashboardScreen extends StatelessWidget {
                 child: SectionHeader(
                   title: 'Recent Transactions',
                   actionText: 'See All',
-                  onAction: () {
-                    
-                  },
+                  onAction: () => onSwitchTab?.call(1),
                 ),
               ),
               if (provider.recentTransactions.isEmpty)
@@ -336,12 +345,15 @@ class _QuickActions extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () async {
                         final amount = double.tryParse(amountController.text);
-                        if (amount == null || merchantController.text.isEmpty || selectedCategory == null) return;
+                        if (amount == null || !amount.isFinite || amount <= 0 || merchantController.text.trim().isEmpty || selectedCategory == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a positive amount, merchant and category.')));
+                          return;
+                        }
                         await provider.addManualTransaction(
                           amount: amount,
                           type: selectedType,
                           categoryId: selectedCategory!,
-                          merchant: merchantController.text,
+                          merchant: merchantController.text.trim(),
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                       },
@@ -402,13 +414,14 @@ class _BudgetOverview extends StatelessWidget {
   final List budgets;
   final AppProvider provider;
 
-  const _BudgetOverview({required this.budgets, required this.provider});
+  final VoidCallback onManage;
+  const _BudgetOverview({required this.budgets, required this.provider, required this.onManage});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SectionHeader(title: 'Budget Status', actionText: 'Manage'),
+        SectionHeader(title: 'Budget Status', actionText: 'Manage', onAction: onManage),
         ...budgets.take(3).map((b) {
           final cat = provider.getCategoryById(b.categoryId);
           return GlassCard(
@@ -445,13 +458,14 @@ class _BudgetOverview extends StatelessWidget {
 class _GoalsPreview extends StatelessWidget {
   final List goals;
 
-  const _GoalsPreview({required this.goals});
+  final VoidCallback onViewAll;
+  const _GoalsPreview({required this.goals, required this.onViewAll});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SectionHeader(title: 'Savings Goals', actionText: 'View All'),
+        SectionHeader(title: 'Savings Goals', actionText: 'View All', onAction: onViewAll),
         SizedBox(
           height: 130,
           child: ListView.separated(
@@ -536,11 +550,15 @@ void showExportSheet(BuildContext context) {
             ),
             title: const Text('Export as CSV'),
             subtitle: const Text('Spreadsheet format'),
-            onTap: () {
+            onTap: () async {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('CSV export saved!')),
-              );
+              try {
+                await ExportService.instance.exportToCsv();
+              } catch (_) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('CSV export failed. Please try again.')),
+                );
+              }
             },
           ),
           ListTile(
@@ -554,11 +572,15 @@ void showExportSheet(BuildContext context) {
             ),
             title: const Text('Export as PDF'),
             subtitle: const Text('Printable report'),
-            onTap: () {
+            onTap: () async {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('PDF export saved!')),
-              );
+              try {
+                await ExportService.instance.exportToPdf();
+              } catch (_) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('PDF export failed. Please try again.')),
+                );
+              }
             },
           ),
           const SizedBox(height: 12),

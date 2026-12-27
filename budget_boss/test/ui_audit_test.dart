@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:budget_boss/core/theme/app_theme.dart';
+import 'package:budget_boss/models/transaction.dart';
+import 'package:budget_boss/providers/app_provider.dart';
+import 'package:budget_boss/screens/main_shell.dart';
+import 'package:budget_boss/screens/security/lock_screen.dart';
+
+class UiFixture extends AppProvider {
+  @override
+  bool get isLoading => false;
+  @override
+  List<Transaction> get transactions {
+    final now = DateTime.now();
+    return [
+      Transaction(
+        id: 'one',
+        amount: 20,
+        type: TransactionType.debit,
+        categoryId: 'cat_1',
+        merchant: 'Current example',
+        date: DateTime(now.year, now.month, 1),
+      ),
+      Transaction(
+        id: 'two',
+        amount: 50,
+        type: TransactionType.debit,
+        categoryId: 'cat_1',
+        merchant: 'Last-month example',
+        date: DateTime(now.year, now.month - 1, 1),
+      ),
+    ];
+  }
+}
+
+void main() {
+  testWidgets(
+    'main navigation works on a compact phone; date filters change totals',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      GoogleFonts.config.allowRuntimeFetching = false;
+      final provider = UiFixture();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppProvider>.value(
+          value: provider,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const MainShell(),
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await GoogleFonts.pendingFonts();
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('See All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Transactions'), findsOneWidget);
+      await tester.tap(find.text('Analytics'));
+      await tester.pumpAndSettle();
+      expect(find.text('This Month'), findsOneWidget);
+      expect(find.text('GH₵20'), findsWidgets);
+      await tester.tap(find.text('Last Month'));
+      await tester.pumpAndSettle();
+      expect(find.text('GH₵50'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      provider.dispose();
+    },
+  );
+  testWidgets(
+    'PIN-only lock does not offer biometrics and fits short screens',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        const MaterialApp(home: LockScreen(mode: LockScreenMode.verify)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.fingerprint_rounded), findsNothing);
+      expect(find.text('Enter PIN to Unlock'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

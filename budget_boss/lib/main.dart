@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/theme/app_theme.dart';
 import 'core/constants/app_constants.dart';
@@ -9,11 +10,18 @@ import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/security/lock_screen.dart';
 import 'services/notification_service.dart';
+import 'services/security_service.dart';
 import 'services/sms_tracking_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService.instance.initialize();
+  // All Outfit font weights used by the theme ship in the APK.
+  GoogleFonts.config.allowRuntimeFetching = false;
+  try {
+    await NotificationService.instance.initialize();
+  } catch (error) {
+    debugPrint('Notifications unavailable: ${error.runtimeType}');
+  }
 
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
@@ -60,15 +68,47 @@ class AppEntry extends StatefulWidget {
   State<AppEntry> createState() => _AppEntryState();
 }
 
-class _AppEntryState extends State<AppEntry> {
+class _AppEntryState extends State<AppEntry> with WidgetsBindingObserver {
   bool _showOnboarding = true;
   bool _isCheckingPrefs = true;
   bool _isUnlocked = false;
+  bool _pinEnabled = false;
+  bool _biometricEnabled = false;
+  bool _prefsFailed = false;
+  bool _completingOnboarding = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _checkOnboarding();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && mounted && !_showOnboarding && _isUnlocked && !SecurityService.instance.isAuthenticating) {
+      final provider = context.read<AppProvider>();
+      if (provider.pinEnabled || provider.biometricEnabled) {
+        setState(() {
+          _pinEnabled = provider.pinEnabled;
+          _biometricEnabled = provider.biometricEnabled;
+          _isUnlocked = false;
+        });
+        // Close any transaction or settings route above the lock screen.
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    }
+    if (state == AppLifecycleState.resumed && mounted && !_showOnboarding) {
+      final provider = context.read<AppProvider>();
+      provider.refreshDashboard().catchError((Object _) {});
+      SmsTrackingService.instance.startListening(provider).catchError((Object _) {});
+    }
   }
 
   Future<void> _checkOnboarding() async {
@@ -81,28 +121,36 @@ class _AppEntryState extends State<AppEntry> {
 
       if (completed && mounted) {
         final provider = Provider.of<AppProvider>(context, listen: false);
-        SmsTrackingService.instance.startListening(provider);
+        SmsTrackingService.instance.startListening(provider).catchError((Object _) {});
       }
       if (mounted) {
         setState(() {
           _showOnboarding = !completed;
+          _pinEnabled = pinEnabled;
+          _biometricEnabled = bioEnabled;
+          _prefsFailed = false;
           _isUnlocked = !needsLock;
           _isCheckingPrefs = false;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _isCheckingPrefs = false);
+        setState(() {
+          _isCheckingPrefs = false;
+          _prefsFailed = true;
+        });
       }
     }
   }
 
-  Future<void> _completeOnboarding() async {
+  Future<void> _completeOnboarding({bool importSms = true}) async {
+    if (_completingOnboarding) return;
+    setState(() => _completingOnboarding = true);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(AppConstants.keyOnboardingComplete, true);
       
-      final granted = await SmsTrackingService.instance.requestPermissions();
+      final granted = importSms && await SmsTrackingService.instance.requestPermissions();
       if (granted && mounted) {
         final provider = Provider.of<AppProvider>(context, listen: false);
         await SmsTrackingService.instance.startListening(provider);
@@ -110,7 +158,11 @@ class _AppEntryState extends State<AppEntry> {
       }
     } catch (_) {}
     if (mounted) {
-      setState(() => _showOnboarding = false);
+      setState(() {
+        _showOnboarding = false;
+        _isUnlocked = true;
+        _completingOnboarding = false;
+      });
     }
   }
 
@@ -164,13 +216,35 @@ class _AppEntryState extends State<AppEntry> {
       );
     }
 
+    if (_prefsFailed) {
+      return Scaffold(body: Center(child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+          const Text('Could not check your saved lock settings.'),
+          const SizedBox(height: 12),
+          ElevatedButton(onPressed: () {
+            setState(() { _isCheckingPrefs = true; _prefsFailed = false; });
+            _checkOnboarding();
+          }, child: const Text('Retry')),
+        ],
+      )));
+    }
+    if (_completingOnboarding) {
+      return const Scaffold(body: Center(child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+          CircularProgressIndicator(), SizedBox(height: 16),
+          Text('Preparing your local records…'),
+        ],
+      )));
+    }
     if (_showOnboarding) {
-      return OnboardingScreen(onComplete: _completeOnboarding);
+      return OnboardingScreen(onComplete: () => _completeOnboarding(), onSkip: () => _completeOnboarding(importSms: false));
     }
 
     if (!_isUnlocked) {
       return LockScreen(
         mode: LockScreenMode.verify,
+        allowPin: _pinEnabled,
+        allowBiometric: _biometricEnabled,
         onUnlocked: () {
           setState(() {
             _isUnlocked = true;

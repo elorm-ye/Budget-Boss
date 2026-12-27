@@ -3,7 +3,8 @@ import '../../core/theme/app_theme.dart';
 
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onComplete;
-  const OnboardingScreen({super.key, required this.onComplete});
+  final VoidCallback onSkip;
+  const OnboardingScreen({super.key, required this.onComplete, required this.onSkip});
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -23,7 +24,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _OnboardingPage(
       icon: Icons.sms_rounded,
       title: 'Automatic SMS\nTracking',
-      subtitle: 'We read your MoMo messages to automatically record transactions. No manual entry needed!',
+      subtitle: 'Allow SMS access to import recognised MoMo notifications, or skip and add transactions manually.',
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
@@ -121,7 +122,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           TextButton(
-                            onPressed: widget.onComplete,
+                            onPressed: widget.onSkip,
                             child: Text('Skip',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.7),
