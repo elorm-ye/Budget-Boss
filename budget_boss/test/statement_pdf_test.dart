@@ -59,7 +59,7 @@ void main() {
     expect(text, contains('Blank fields fixture'));
     expect(text, contains('GHS 1.00'));
     expect(text, contains('Total Transactions: 1'));
-  }));
+  });
 
   test('very long names continue across bounded rows; non-Latin glyphs are explicit', () async {
     final longName = '${List.filled(1008, 'a').join()} EndOfMerchant Ɛ ɔ ₵ 😀';
