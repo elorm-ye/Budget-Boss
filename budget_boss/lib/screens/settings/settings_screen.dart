@@ -21,14 +21,41 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   static const _privacy = MethodChannel('budget_boss/privacy');
   bool _secure = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadPrivacy();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppProvider>().refreshNotificationStatus();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<AppProvider>().refreshNotificationStatus();
+    }
+  }
+
+  void _notificationResult(NotificationChange result, {required bool daily}) {
+    if (!mounted || result == NotificationChange.success || result == NotificationChange.busy) return;
+    final message = result == NotificationChange.permissionDenied
+        ? 'Allow Budget Boss notifications in Android Settings → Apps → Budget Boss → Notifications.'
+        : daily
+            ? 'Could not schedule the daily reminder. Please try again.'
+            : 'Could not change transaction notifications. Please try again.';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _loadPrivacy([bool? value]) async {
@@ -244,9 +271,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: 'Transaction alerts',
                 trailing: Switch.adaptive(
                   value: provider.notificationsEnabled,
-                  onChanged: (_) async {
-                    final ok = await provider.toggleNotifications();
-                    if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notifications unavailable or permission denied.')));
+                  onChanged: provider.notificationChangeInProgress ? null : (_) async {
+                    final result = await provider.toggleNotifications();
+                    _notificationResult(result, daily: false);
                   },
                 ),
               ),
@@ -258,9 +285,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: 'Reminder to review spending each evening',
                 trailing: Switch.adaptive(
                   value: provider.dailySummaryEnabled,
-                  onChanged: (_) async {
-                    final ok = await provider.toggleDailySummary();
-                    if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enable notifications to use daily reminders.')));
+                  onChanged: provider.notificationChangeInProgress ? null : (_) async {
+                    final result = await provider.toggleDailySummary();
+                    _notificationResult(result, daily: true);
                   },
                 ),
               ),

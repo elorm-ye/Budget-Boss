@@ -43,6 +43,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Debug-signed builds may be tested, but may never be published.
             signingConfig = when {
                 !releaseStore.isNullOrBlank() -> signingConfigs.getByName("stableRelease")
