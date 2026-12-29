@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:budget_boss/services/statement_pdf.dart';
 import 'package:flutter/foundation.dart';
@@ -53,8 +52,17 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('blank cells and whitespace-only continuation segments render safely', () async {
+    final text = await extract(await compute(buildStatementPdf, await inputFor([
+      ['', 'Blank fields fixture', 'GHS 1.00', 'DEBIT', '   ', '']
+    ])));
+    expect(text, contains('Blank fields fixture'));
+    expect(text, contains('GHS 1.00'));
+    expect(text, contains('Total Transactions: 1'));
+  }));
+
   test('very long names continue across bounded rows; non-Latin glyphs are explicit', () async {
-    final longName = List.filled(1008, 'a').join() + ' EndOfMerchant Ɛ ɔ ₵ 😀';
+    final longName = '${List.filled(1008, 'a').join()} EndOfMerchant Ɛ ɔ ₵ 😀';
     final records = [['29 Dec 2026, 10:20 PM', longName, 'GHS 14.35', 'DEBIT', 'Category', 'Telecel']];
     final rows = statementRows(records).toList();
     expect(rows.length, greaterThan(statementRowsPerPage));

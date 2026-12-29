@@ -130,7 +130,9 @@ pw.Widget _row(List<String> values, pw.Font regular, pw.Font bold, {bool isHeade
         pw.Container(width: _widths[i], height: _rowHeight,
           padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
           alignment: pw.Alignment.centerLeft,
-          child: pw.FittedBox(fit: pw.BoxFit.scaleDown, alignment: pw.Alignment.centerLeft,
+          child: values[i].trim().isEmpty
+            ? pw.SizedBox()
+            : pw.FittedBox(fit: pw.BoxFit.scaleDown, alignment: pw.Alignment.centerLeft,
             child: pw.Text(values[i], softWrap: false, maxLines: 1,
               style: pw.TextStyle(font: isHeader ? bold : regular, fontSize: 9))),
         ),
