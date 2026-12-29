@@ -41,7 +41,13 @@ public final class VaultPlugin implements FlutterPlugin {
                         result.success(null);
                         break;
                     case "open":
-                        result.success(load(context, Boolean.TRUE.equals(call.arguments)));
+                        byte[] bytes = load(context, Boolean.TRUE.equals(call.arguments));
+                        try {
+                            // StandardMethodCodec encodes the reply synchronously.
+                            result.success(bytes);
+                        } finally {
+                            Arrays.fill(bytes, (byte) 0);
+                        }
                         break;
                     default:
                         result.notImplemented();
@@ -72,12 +78,18 @@ public final class VaultPlugin implements FlutterPlugin {
             }
             byte[] secret = new byte[32];
             new SecureRandom().nextBytes(secret);
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            byte[] encrypted = cipher.doFinal(secret);
-            Arrays.fill(secret, (byte) 0);
+            byte[] iv;
+            byte[] encrypted;
+            try {
+                cipher.init(Cipher.ENCRYPT_MODE, key);
+                iv = cipher.getIV();
+                encrypted = cipher.doFinal(secret);
+            } finally {
+                Arrays.fill(secret, (byte) 0);
+            }
             FileOutputStream out = file.startWrite();
             try {
-                out.write(cipher.getIV());
+                out.write(iv);
                 out.write(encrypted);
                 out.getFD().sync();
                 file.finishWrite(out);

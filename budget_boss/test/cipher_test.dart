@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:budget_boss/services/database_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 import 'dart:io';
@@ -7,6 +8,45 @@ import 'package:sqlite3/sqlite3.dart';
 
 void main() {
   final key = 'ab' * 32;
+  test('accepts a read-only platform key and rejects incomplete envelopes', () {
+    final bytes = Uint8List.fromList(List.filled(32, 171)).asUnmodifiableView();
+    expect(encodeWalletKey(bytes), key);
+    expect(() => encodeWalletKey(null), throwsStateError);
+    expect(() => encodeWalletKey(Uint8List(31)), throwsStateError);
+  });
+  test(
+    'new encrypted wallet writes persist after a close and reopen',
+    () async {
+      final dir = Directory.systemTemp.createTempSync();
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/wallet.db';
+      final db = await openCipherWallet(path, key, (db, version) async {
+        await db.execute(
+          'CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT)',
+        );
+        await db.insert('categories', {'id': 'a', 'name': 'first launch'});
+      }, (_, _, _) async => fail('unexpected upgrade'));
+      expect(await db.getVersion(), 4);
+      await db.close();
+      expect(
+        String.fromCharCodes(File(path).readAsBytesSync()),
+        isNot(contains('first launch')),
+      );
+      final reopened = await openCipherWallet(
+        path,
+        key,
+        (_, _) async => fail('unexpected create'),
+        (_, _, _) async => fail('unexpected upgrade'),
+      );
+      expect(
+        (await reopened.query('categories')).single['name'],
+        'first launch',
+      );
+      await reopened.close();
+    },
+    skip: Platform.environment['TEST_SQLCIPHER'] != '1',
+  );
+
   test(
     'SQLCipher migration verifies data, rejects wrong key and resumes staging',
     () async {

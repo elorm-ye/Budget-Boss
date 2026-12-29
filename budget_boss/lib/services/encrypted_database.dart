@@ -16,10 +16,7 @@ void _trace(String stage) {
 DynamicLibrary _cipherLibrary() => DynamicLibrary.open('libsqlcipher.so');
 
 void loadCipher() {
-  open.overrideFor(
-    OperatingSystem.android,
-    _cipherLibrary,
-  );
+  open.overrideFor(OperatingSystem.android, _cipherLibrary);
 }
 
 bool _plain(File file) {
@@ -120,6 +117,15 @@ void migrateToCipher(String path, String hex) {
   }
 }
 
+// A platform message can be backed by read-only engine memory. Consume it
+// without writing to the borrowed buffer. The native owner clears its copy.
+String encodeWalletKey(Uint8List? bytes) {
+  if (bytes == null || bytes.length != 32) {
+    throw StateError('Key unavailable');
+  }
+  return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
 Future<Database> openWallet(
   String path,
   OnDatabaseCreateFn create,
@@ -137,11 +143,8 @@ Future<Database> openWallet(
     final bytes = await const MethodChannel(
       'budget_boss/vault',
     ).invokeMethod<Uint8List>('open', provision);
-    if (bytes == null || bytes.length != 32) {
-      throw StateError('Key unavailable');
-    }
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    bytes.fillRange(0, bytes.length, 0);
+    stage = 'encoding';
+    final hex = encodeWalletKey(bytes);
     stage = 'migration';
     if (provision && await file.exists()) {
       await Isolate.run(() {

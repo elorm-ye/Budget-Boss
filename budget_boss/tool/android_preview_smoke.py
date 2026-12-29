@@ -35,7 +35,7 @@ def find(label, *, tap=False, seconds=45):
     # Expose only hard-coded labels and stage codes on this synthetic emulator.
     # Never print UI dumps, exception bodies, message text or database arguments.
     log = adb("logcat", "-d", "-s", "flutter:I")
-    stages = re.findall(r'Vault status (directory|envelope|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema)\b', log)
+    stages = re.findall(r'Vault status (directory|envelope|encoding|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema)\b', log)
     print("Storage stages:", stages, flush=True)
     try:
         tree = ET.tostring(screen(), encoding="unicode")
@@ -79,6 +79,11 @@ else:
     find("Skip", tap=True)
     # Skip must allow use without requesting SMS permission.
     find("Reported wallet balances")
+# Force a new process to reopen the persisted Keystore envelope and database.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("Reported wallet balances")
+print("BUDGET_BOSS_COLD_REOPEN_OK", flush=True)
 find("All Wallets")
 find("Activity", tap=True)
 find("Transactions")
