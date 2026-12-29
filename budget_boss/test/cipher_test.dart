@@ -54,6 +54,8 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       final path = '${dir.path}/wallet.db';
       final original = sqlite3.open(path);
+      // Android's previous sqflite backend may leave WAL mode enabled.
+      expect(original.select('PRAGMA journal_mode=WAL').single.values.single, 'wal');
       original.userVersion = 4;
       const tables = [
         'transactions',

@@ -1,5 +1,6 @@
 """Verify the actual release APK through onboarding and the manual-entry path."""
 import re
+import os
 import secrets
 from pathlib import Path
 import subprocess
@@ -41,7 +42,7 @@ def find(label, *, tap=False, seconds=45, exact=False, clickable=False):
     # Expose only hard-coded labels and stage codes on this synthetic emulator.
     # Never print UI dumps, exception bodies, message text or database arguments.
     log = adb("logcat", "-d", "-s", "flutter:I")
-    stages = re.findall(r'Vault status (directory|envelope|encoding|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema)\b', log)
+    stages = re.findall(r'Vault status (directory|envelope|encoding|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema|migration_lock|migration_source|migration_integrity|migration_journal|migration_attach|migration_export|migration_compare|migration_verify|migration_replace)\b', log)
     print("Storage stages:", stages, flush=True)
     try:
         tree = ET.tostring(screen(), encoding="unicode")
@@ -173,7 +174,7 @@ if previous.is_file():
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
     find("Reported wallet balances")
     verify_fixture()
-    print("BUDGET_BOSS_SIGNED_UPGRADE_SMOKE_OK", flush=True)
+    print("BUDGET_BOSS_TEMP_SIGNER_UPGRADE_SMOKE_OK" if os.environ.get("BUDGET_BOSS_TEMP_SIGNER") == "1" else "BUDGET_BOSS_SIGNED_UPGRADE_SMOKE_OK", flush=True)
 else:
     print(adb("install", "dist/budget-boss.apk"))
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
