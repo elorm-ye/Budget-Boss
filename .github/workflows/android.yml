@@ -251,17 +251,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            set -e
-            if [ -f dist/previous-test.apk ]; then
-              mv dist/previous-test.apk dist/previous.apk
-              BUDGET_BOSS_TEMP_SIGNER=1 python3 budget_boss/tool/android_preview_smoke.py
-              # Only the disposable debug-signed emulator installation is
-              # removed; the signed release path always upgrades in place.
-              adb uninstall com.budgetboss.budget_boss
-              rm dist/previous.apk
-            fi
-            python3 budget_boss/tool/android_preview_smoke.py
+          script: bash budget_boss/tool/run_android_preview.sh
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && needs.build.outputs.signed == 'true'
     needs: [build, preview]
