@@ -30,7 +30,7 @@ class WalletSelector extends StatelessWidget {
                 DropdownMenuItem(
                   value: key.id,
                   child: Text(
-                    key.label(overview.sims),
+                    overview.label(key),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

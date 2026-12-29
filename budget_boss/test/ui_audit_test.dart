@@ -132,11 +132,11 @@ void main() {
       expect(find.text('GH₵ 150.00'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wallet-view-selector')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Telecel Cash • SIM profile 42').last);
+      await tester.tap(find.text('Telecel Cash').last);
       await tester.pumpAndSettle();
       expect(
         provider.selectedWallet,
-        const WalletKey(MomoProvider.vodafone, 42),
+        const WalletKey.carrier(MomoProvider.vodafone),
       );
       expect(find.text('GH₵ 50.00'), findsOneWidget);
       await tester.tap(find.text('Activity'));
