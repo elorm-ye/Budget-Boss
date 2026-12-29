@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/app_provider.dart';
 import '../services/app_update_service.dart';
 import 'settings/app_updates_screen.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -61,6 +63,7 @@ class _MainShellState extends State<MainShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && Platform.isAndroid) {
+      context.read<AppProvider>().refreshNotificationStatus();
       _checkForUpdates();
     }
   }

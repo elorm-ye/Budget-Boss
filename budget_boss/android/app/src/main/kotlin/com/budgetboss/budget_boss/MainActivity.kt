@@ -1,6 +1,10 @@
 package com.budgetboss.budget_boss
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Intent
+import com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver
 import android.content.pm.PackageManager
 import android.telephony.SubscriptionManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -18,7 +22,28 @@ class MainActivity : FlutterFragmentActivity() {
         else window.clearFlags(secureFlag)
     }
 
+    // v1.4.1 and earlier shipped without the Gson/R8 preservation rules. Their
+    // plugin cache may contain obfuscated notification fields. Invalidate only
+    // that cache once; Flutter restores the opted-in reminder from its own
+    // preference. No financial records, transaction alerts or permissions change.
+    private fun migrateDailyReminderCache() {
+        val migration = getSharedPreferences("notification_migrations", MODE_PRIVATE)
+        if (migration.getBoolean("stable_schedule_schema_v1", false)) return
+        val cache = getSharedPreferences("scheduled_notifications", MODE_PRIVATE)
+        val intent = Intent(this, ScheduledNotificationReceiver::class.java)
+        val oldAlarm = PendingIntent.getBroadcast(this, 1, intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (oldAlarm != null) {
+            getSystemService(AlarmManager::class.java).cancel(oldAlarm)
+            oldAlarm.cancel()
+        }
+        if (cache.edit().remove("scheduled_notifications").commit()) {
+            migration.edit().putBoolean("stable_schedule_schema_v1", true).commit()
+        }
+    }
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        migrateDailyReminderCache()
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         applyPrivacy()

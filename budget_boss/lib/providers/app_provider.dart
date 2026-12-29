@@ -13,6 +13,8 @@ import '../services/notification_service.dart';
 import '../core/constants/app_constants.dart';
 
 
+enum NotificationChange { success, permissionDenied, schedulingFailed, busy }
+
 class AppProvider extends ChangeNotifier {
   final DatabaseService _db = DatabaseService();
   final SmsParserService _parser = SmsParserService.instance;
@@ -36,6 +38,9 @@ class AppProvider extends ChangeNotifier {
   bool _isDarkMode = false;
   bool _notificationsEnabled = true;
   bool _dailySummaryEnabled = false;
+  bool _notificationPermissionGranted = false;
+  bool _dailySummaryScheduled = false;
+  bool _notificationChangeInProgress = false;
   bool _biometricEnabled = false;
   bool _pinEnabled = false;
 
@@ -81,8 +86,9 @@ class AppProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get loadError => _loadError;
   bool get isDarkMode => _isDarkMode;
-  bool get notificationsEnabled => _notificationsEnabled;
-  bool get dailySummaryEnabled => _dailySummaryEnabled;
+  bool get notificationsEnabled => _notificationsEnabled && _notificationPermissionGranted;
+  bool get dailySummaryEnabled => _dailySummaryEnabled && _notificationPermissionGranted && _dailySummaryScheduled;
+  bool get notificationChangeInProgress => _notificationChangeInProgress;
   bool get biometricEnabled => _biometricEnabled;
   bool get pinEnabled => _pinEnabled;
   double get netThisMonth => _totalIncomeThisMonth - _totalSpendingThisMonth;
@@ -97,6 +103,7 @@ class AppProvider extends ChangeNotifier {
       _isDarkMode = prefs.getBool(AppConstants.keyDarkMode) ?? false;
       _notificationsEnabled = prefs.getBool(AppConstants.keyNotificationsEnabled) ?? true;
       _dailySummaryEnabled = prefs.getBool(AppConstants.keyDailySummaryEnabled) ?? false;
+      await refreshNotificationStatus(restore: true);
       _biometricEnabled = prefs.getBool(AppConstants.keyBiometricEnabled) ?? false;
       _pinEnabled = prefs.getBool(AppConstants.keyPinEnabled) ?? false;
       _categories = await _db.getCategories();
@@ -328,40 +335,86 @@ class AppProvider extends ChangeNotifier {
     await prefs.setBool(AppConstants.keyDarkMode, _isDarkMode);
   }
 
-  Future<bool> toggleNotifications() async {
-    final enabled = !_notificationsEnabled;
+  Future<void> refreshNotificationStatus({bool restore = false}) async {
+    if (_notificationChangeInProgress) return;
+    _notificationChangeInProgress = true;
     try {
       final notifications = NotificationService.instance;
-      if (enabled && !await notifications.requestPermission()) return false;
-      if (enabled && _dailySummaryEnabled) {
-        await notifications.scheduleDailySummary();
-      } else if (!enabled) {
-        await notifications.cancelDailySummary();
+      _notificationPermissionGranted = await notifications.permissionGranted();
+      _dailySummaryScheduled = false;
+      if (_notificationPermissionGranted && _dailySummaryEnabled) {
+        if (restore || !await notifications.hasDailySummary()) {
+          await notifications.scheduleDailySummary();
+        }
+        _dailySummaryScheduled = true;
       }
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(AppConstants.keyNotificationsEnabled, enabled);
-      _notificationsEnabled = enabled;
+    } catch (_) {
+      _dailySummaryScheduled = false;
+      debugPrint('Daily reminder status unavailable');
+    } finally {
+      _notificationChangeInProgress = false;
       notifyListeners();
-      return true;
-    } catch (_) { return false; }
+    }
   }
 
-  Future<bool> toggleDailySummary() async {
-    final enabled = !_dailySummaryEnabled;
+  Future<NotificationChange> toggleNotifications() async {
+    if (_notificationChangeInProgress) return NotificationChange.busy;
+    _notificationChangeInProgress = true;
+    notifyListeners();
+    final enabled = !notificationsEnabled;
     try {
-      final notifications = NotificationService.instance;
       if (enabled) {
-        if (!_notificationsEnabled || !await notifications.requestPermission()) return false;
+        _notificationPermissionGranted = await NotificationService.instance.requestPermission();
+        if (!_notificationPermissionGranted) return NotificationChange.permissionDenied;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setBool(AppConstants.keyNotificationsEnabled, enabled)) {
+        return NotificationChange.schedulingFailed;
+      }
+      _notificationsEnabled = enabled;
+      return NotificationChange.success;
+    } catch (_) {
+      debugPrint('Transaction notification setting unavailable');
+      return NotificationChange.schedulingFailed;
+    } finally {
+      _notificationChangeInProgress = false;
+      notifyListeners();
+    }
+  }
+
+  Future<NotificationChange> toggleDailySummary() async {
+    if (_notificationChangeInProgress) return NotificationChange.busy;
+    _notificationChangeInProgress = true;
+    notifyListeners();
+    final enabled = !dailySummaryEnabled;
+    final notifications = NotificationService.instance;
+    try {
+      if (enabled) {
+        _notificationPermissionGranted = await notifications.requestPermission();
+        if (!_notificationPermissionGranted) return NotificationChange.permissionDenied;
         await notifications.scheduleDailySummary();
       } else {
         await notifications.cancelDailySummary();
       }
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(AppConstants.keyDailySummaryEnabled, enabled);
+      if (!await prefs.setBool(AppConstants.keyDailySummaryEnabled, enabled)) {
+        if (enabled) await notifications.cancelDailySummary();
+        return NotificationChange.schedulingFailed;
+      }
       _dailySummaryEnabled = enabled;
+      _dailySummaryScheduled = enabled;
+      return NotificationChange.success;
+    } catch (_) {
+      debugPrint('Daily reminder scheduling unavailable');
+      if (enabled) {
+        _dailySummaryScheduled = false;
+        try { await notifications.cancelDailySummary(); } catch (_) {}
+      }
+      return NotificationChange.schedulingFailed;
+    } finally {
+      _notificationChangeInProgress = false;
       notifyListeners();
-      return true;
-    } catch (_) { return false; }
+    }
   }
 
   Future<void> setPinEnabled(bool enabled) async {

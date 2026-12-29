@@ -20,12 +20,19 @@ class NotificationService {
     await _notificationsPlugin.initialize(initSettings);
   }
 
+  Future<bool> permissionGranted() async {
+    final android = _notificationsPlugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    return await android?.areNotificationsEnabled() ?? false;
+  }
+
   Future<bool> requestPermission() async {
+    if (await permissionGranted()) return true;
     final AndroidFlutterLocalNotificationsPlugin? androidImplementation =
         _notificationsPlugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     final granted = await androidImplementation?.requestNotificationsPermission();
-    return granted ?? false;
+    return granted == true && await permissionGranted();
   }
 
   Future<void> showTransactionNotification() async {
@@ -46,6 +53,11 @@ class NotificationService {
     );
   }
 
+  Future<bool> hasDailySummary() async {
+    final pending = await _notificationsPlugin.pendingNotificationRequests();
+    return pending.any((notification) => notification.id == 1);
+  }
+
   Future<void> scheduleDailySummary() async {
     final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
     // Schedule for 8 PM (20:00)
@@ -63,6 +75,13 @@ class NotificationService {
       visibility: NotificationVisibility.secret,
     );
     const details = NotificationDetails(android: androidDetails);
+    final android = _notificationsPlugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(const AndroidNotificationChannel(
+      'daily_summary', 'Daily Summary',
+      description: 'Get a recap of your daily spending limits each evening',
+      importance: Importance.defaultImportance,
+    ));
 
     await _notificationsPlugin.zonedSchedule(
       1, // ID for daily summary
@@ -75,6 +94,9 @@ class NotificationService {
           UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.time,
     );
+    if (!await hasDailySummary()) {
+      throw StateError('Daily reminder was not retained by Android');
+    }
   }
 
   Future<void> cancelDailySummary() async {

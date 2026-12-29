@@ -199,6 +199,76 @@ find("Settings")
 # Find the actual SMS source selector on the settings list.
 sizes=re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
 width,height=map(int,sizes[-1])
+# Exercise the actual settings switch, Android permission and the shrinker-
+# sensitive native scheduling cache. Toggle twice to force Gson to read back
+# the stored list, not just create a first alarm.
+def summary_switch(expected=None, tap=False):
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        root = screen()
+        nodes = list(root.iter("node"))
+        labels = [n for n in nodes if any("Daily Summary" in n.get(k, "") for k in ("text", "content-desc"))]
+        for label in labels:
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", label.get("bounds", "")))
+            center = (y1 + y2) // 2
+            candidates = []
+            for node in nodes:
+                if node.get("checkable") != "true":
+                    continue
+                a, b, c, d = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                if abs((b + d)//2 - center) < max(80, y2-y1+30):
+                    candidates.append((abs((b+d)//2-center), a,b,c,d,node))
+            if candidates:
+                _, a,b,c,d,node = min(candidates, key=lambda v: v[0])
+                state = node.get("checked") == "true"
+                if expected is not None and state != expected:
+                    continue
+                if tap:
+                    adb("shell", "input", "tap", str((a+c)//2), str((b+d)//2))
+                return
+        if not labels:
+            adb("shell", "input", "swipe", str(width//2), str(int(height*.75)), str(width//2), str(int(height*.40)), "450")
+        time.sleep(1)
+    raise RuntimeError("Daily Summary switch did not reach expected state: " + str(expected))
+
+def pending_daily_alarm():
+    # The Android alarm dump identifies the broadcast PendingIntent's package.
+    alarms = adb("shell", "dumpsys", "alarm")
+    return any(PACKAGE in line and ("walarm" in line or "PendingIntentRecord" in line or "ScheduledNotificationReceiver" in line) for line in alarms.splitlines())
+
+sdk = int(adb("shell", "getprop", "ro.build.version.sdk").strip())
+if sdk >= 33:
+    adb("shell", "pm", "revoke", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    find("Reported wallet balances")
+    find("Settings", tap=True)
+    summary_switch(expected=False, tap=True)
+    find(["Don't allow", "Don’t allow"], tap=True, seconds=15)
+    summary_switch(expected=False)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+summary_switch(expected=False, tap=True)
+summary_switch(expected=True)
+assert pending_daily_alarm(), "Android did not retain a Budget Boss alarm"
+summary_switch(expected=True, tap=True)
+summary_switch(expected=False)
+summary_switch(expected=False, tap=True)
+summary_switch(expected=True)
+assert pending_daily_alarm(), "Android did not restore the reminder after re-enabling"
+# Android force-stop cancels alarms; an opted-in reminder must be rebuilt when
+# the user opens the app again, even if the plugin cache still lists it.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("Reported wallet balances")
+find("Settings", tap=True)
+summary_switch(expected=True)
+assert pending_daily_alarm(), "Daily reminder not rebuilt after reopening"
+summary_switch(expected=True, tap=True)
+summary_switch(expected=False)
+print("BUDGET_BOSS_DAILY_REMINDER_PERMISSION_SCHEDULE_REOPEN_OK", flush=True)
+# Return to the top for the existing PIN and SIM settings checks.
+for _ in range(5):
+    adb("shell", "input", "swipe", str(width//2), str(int(height*.25)), str(width//2), str(int(height*.8)), "400")
 # The clean emulator has no device credential. Exercise app PIN setup and
 # reauthentication before changing which SIMs are imported.
 pin = "".join(secrets.choice("0123456789") for _ in range(6))
