@@ -120,7 +120,23 @@ def create_fixture():
     find(AMOUNT)
     click("Budgets")
     click("Create Budget")
-    click("Category", exact=False)
+    # The older Flutter DropDownButtonFormField exposes its floating
+    # Category label as non-clickable semantics. It still accepts a tap
+    # within the field. Use the known amount field as a positional anchor
+    # only when the visible label itself is unavailable.
+    try:
+        find("Category", tap=True, seconds=5)
+    except RuntimeError:
+        fields = []
+        for node in screen().iter("node"):
+            if node.get("class") == "android.widget.EditText":
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                if x2 > x1 and y2 > y1:
+                    fields.append((y1, x1, x2, y2))
+        if len(fields) != 1:
+            raise RuntimeError("Legacy budget amount field not found")
+        y1, x1, x2, y2 = fields[0]
+        adb("shell", "input", "tap", str((x1+x2)//2), str(y1 - ((y2-y1)//2)))
     click(CATEGORY, exact=False)
     type_field(0, "200")
     click("Create Budget")
