@@ -1,0 +1,64 @@
+name: Historical signed APK upgrade verification
+
+on:
+  push:
+    branches: [test/legacy-release-upgrade]
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        previous: [android-1.3.0-preview.19, android-1.3.2-preview.23]
+        api-level: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download and verify exact public release APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIOUS: ${{ matrix.previous }}
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$PREVIOUS" --pattern update.json --output dist/previous-update.json
+          gh release download "$PREVIOUS" --pattern budget-boss.apk --output dist/previous.apk
+          gh release download android-1.4.0-preview.57 --pattern update.json --output dist/update.json
+          gh release download android-1.4.0-preview.57 --pattern budget-boss.apk --output dist/budget-boss.apk
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          previous=json.load(open("dist/previous-update.json"))
+          current=json.load(open("dist/update.json"))
+          assert current["version"] == "1.4.0" and current["build"] == 57
+          assert previous["build"] in (19,23)
+          assert previous["build"] < current["build"]
+          for metadata, path in [(previous,"dist/previous.apk"),(current,"dist/budget-boss.apk")]:
+              assert metadata["certificate"] == os.environ["EXPECTED_CERT"]
+              assert metadata["schema"] == 1
+              apk=pathlib.Path(path)
+              assert apk.stat().st_size == metadata["size"]
+              with apk.open("rb") as file:
+                  assert hashlib.file_digest(file, "sha256").hexdigest() == metadata["sha256"]
+          print("Verified previously published signed release assets")
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify in-place upgrade with populated wallet
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 budget_boss/tool/android_preview_smoke.py
