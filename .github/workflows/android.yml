@@ -25,10 +25,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            budget_boss/android/**/*.gradle*
+            budget_boss/android/gradle/wrapper/gradle-wrapper.properties
+            budget_boss/android/gradle.properties
+            budget_boss/pubspec.lock
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.41.9'
+          cache: true
+          pub-cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Install SQLite test library
@@ -124,6 +132,30 @@ jobs:
         with:
           name: budget-boss-android
           path: dist
+      - name: Fetch previous permanently signed release for upgrade smoke
+        if: needs.build.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          latest="$(gh release view --json tagName --jq .tagName)"
+          [[ "$latest" =~ ^android-[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]]
+          gh release download "$latest" --pattern update.json --output dist/previous-update.json
+          gh release download "$latest" --pattern budget-boss.apk --output dist/previous.apk
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          previous = json.load(open("dist/previous-update.json"))
+          current = json.load(open("dist/update.json"))
+          assert previous["schema"] == current["schema"] == 1
+          assert previous["certificate"] == current["certificate"], "Previous APK signer mismatch"
+          assert previous["build"] < current["build"], "Upgrade must increase version code"
+          apk = pathlib.Path("dist/previous.apk")
+          assert apk.stat().st_size == previous["size"]
+          with apk.open("rb") as file:
+              assert hashlib.file_digest(file, "sha256").hexdigest() == previous["sha256"]
+          print("Verified previous signed APK download and metadata")
+          PY
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

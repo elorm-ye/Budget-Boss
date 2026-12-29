@@ -67,6 +67,14 @@ class WalletKey {
   int get hashCode => Object.hash(provider, subscriptionId);
 }
 
+/// Balance-only carrier receipt, never included in income, spending or budgets.
+class WalletBalanceSnapshot {
+  final WalletKey wallet;
+  final double balance;
+  final DateTime date;
+  const WalletBalanceSnapshot(this.wallet, this.balance, this.date);
+}
+
 /// Current wallet balances are latest receipt snapshots, not net cash flow.
 /// Unknown-SIM receipts may overlap a known wallet and are never added to the
 /// combined balance. Manual records never fabricate a carrier balance.
@@ -74,15 +82,25 @@ class WalletOverview {
   final List<Transaction> transactions;
   final List<SmsSimOption> sims;
   final Map<WalletKey, List<Transaction>> _groups;
+  final Map<WalletKey, WalletBalanceSnapshot> _balanceOnly = {};
 
   WalletOverview(
     Iterable<Transaction> records, {
     Iterable<SmsSimOption> activeSims = const [],
+    Iterable<WalletBalanceSnapshot> balanceSnapshots = const [],
   }) : transactions = List.of(records),
        sims = List.of(activeSims),
        _groups = {} {
     for (final t in transactions) {
       _groups.putIfAbsent(WalletKey.forTransaction(t), () => []).add(t);
+    }
+    for (final snapshot in balanceSnapshots) {
+      if (snapshot.wallet.provider == MomoProvider.unknown || !snapshot.balance.isFinite || snapshot.balance < 0) continue;
+      _groups.putIfAbsent(snapshot.wallet, () => []);
+      final previous = _balanceOnly[snapshot.wallet];
+      if (previous == null || snapshot.date.isAfter(previous.date)) {
+        _balanceOnly[snapshot.wallet] = snapshot;
+      }
     }
     // Active SIM labels may create empty wallet views; never use carrier name
     // to assign unknown-SIM transactions or to change existing provenance.
@@ -133,15 +151,23 @@ class WalletOverview {
     return latest;
   }
 
+  WalletBalanceSnapshot? latestReportedBalance(WalletKey key) {
+    final receipt = latestReceipt(key);
+    final snapshot = _balanceOnly[key];
+    if (snapshot != null && (receipt == null || snapshot.date.isAfter(receipt.date))) return snapshot;
+    if (receipt == null || receipt.balance == null) return null;
+    return WalletBalanceSnapshot(key, receipt.balance!, receipt.date);
+  }
+
   List<WalletKey> get identified =>
       keys.where((key) => key.isIdentified).toList();
   int get reportedCount =>
-      identified.where((key) => latestReceipt(key) != null).length;
+      identified.where((key) => latestReportedBalance(key) != null).length;
   double? get combinedReportedBalance {
     final balances = identified
-        .map(latestReceipt)
-        .whereType<Transaction>()
-        .map((t) => t.balance!);
+        .map(latestReportedBalance)
+        .whereType<WalletBalanceSnapshot>()
+        .map((t) => t.balance);
     if (balances.isEmpty) return null;
     // Round to cedis/cents rather than displaying floating point artifacts.
     return (balances.fold<double>(0, (a, b) => a + b) * 100).round() / 100;

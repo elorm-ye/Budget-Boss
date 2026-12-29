@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../core/constants/app_constants.dart';
 import '../providers/app_provider.dart';
 import '../models/transaction.dart';
+import '../models/wallet.dart';
 import 'database_service.dart';
 import 'sms_parser_service.dart';
 import 'sms_source_service.dart';
@@ -39,7 +40,14 @@ Future<void> _recordBackgroundMessage(SmsMessage message) async {
       : DateTime.now();
 
   final parsed = parser.parseSms(body, sender, timestamp: timestamp);
-  if (parsed == null) return;
+  if (parsed == null) {
+    if (message.date == null) return;
+    final balance = parser.parseBalanceOnlyNotice(body, sender);
+    if (balance == null || !(await SmsSourceService.instance.readSelection()).accepts(message.subscriptionId)) return;
+    await db.saveBalanceSnapshot(WalletBalanceSnapshot(
+      WalletKey(parser.detectProvider(sender), normalizeSmsSubscriptionId(message.subscriptionId)), balance, timestamp));
+    return;
+  }
 
   final categories = await db.getCategories();
   final categorizer = CategorizationService.instance;
@@ -104,6 +112,7 @@ class SmsTrackingService {
 
   final Telephony _telephony = Telephony.instance;
   bool _isListening = false;
+  Future<SmsImportReport>? _activeImport;
 
   Future<bool> requestPermissions() async {
     final status = await Permission.sms.request();
@@ -130,7 +139,7 @@ class SmsTrackingService {
           if (body != null && sender != null) {
             final timestamp = message.date != null
                 ? DateTime.fromMillisecondsSinceEpoch(message.date!)
-                : DateTime.now();
+                : null;
             final tx = await provider.processSms(
               body,
               sender,
@@ -167,10 +176,33 @@ class SmsTrackingService {
       (await importHistoricalSmsReport(provider)).imported;
 
   Future<SmsImportReport> importHistoricalSmsReport(
-    AppProvider provider,
+    AppProvider provider, {bool requestPermission = true}
+  ) {
+    final current = _activeImport;
+    if (current != null) return current;
+    final run = _importHistoricalSmsReport(provider, requestPermission: requestPermission);
+    _activeImport = run;
+    return run.whenComplete(() {
+      if (identical(_activeImport, run)) _activeImport = null;
+    });
+  }
+
+  /// Pull-to-refresh never prompts for SMS access, and always reloads local
+  /// records even when no new messages are found or the inbox is unavailable.
+  Future<SmsImportReport?> refreshHome(AppProvider provider, {bool supported = true}) =>
+      refreshDashboardWithInbox(
+        provider,
+        supported: supported,
+        hasPermission: () => isSmsPermissionGranted,
+        importInbox: () => importHistoricalSmsReport(provider, requestPermission: false),
+      );
+
+  Future<SmsImportReport> _importHistoricalSmsReport(
+    AppProvider provider, {required bool requestPermission}
   ) async {
     final isPermissionGranted = await Permission.sms.isGranted;
     if (!isPermissionGranted) {
+      if (!requestPermission) return const SmsImportReport();
       final granted = await requestPermissions();
       if (!granted) return const SmsImportReport();
     }
@@ -207,6 +239,29 @@ class SmsTrackingService {
   }
 }
 
+/// The Home entry point has an offline fallback and never requests permission.
+@visibleForTesting
+Future<SmsImportReport?> refreshDashboardWithInbox(
+  AppProvider provider, {
+  required bool supported,
+  required Future<bool> Function() hasPermission,
+  required Future<SmsImportReport> Function() importInbox,
+}) async {
+  SmsImportReport? report;
+  try {
+    if (!supported || !await hasPermission()) return null;
+    report = await importInbox();
+    return report;
+  } finally {
+    // The real importer already reloads the dashboard if it inserted rows or
+    // newer balance snapshots. Reload even for zero changes, permission denial,
+    // or a partial import failure so the last saved records remain visible.
+    if (report == null || (report.imported == 0 && report.balanceUpdates == 0)) {
+      await provider.refreshDashboard();
+    }
+  }
+}
+
 /// Keep native queries restricted to the selected subscription. Never query
 /// all for an unavailable saved SIM.
 @visibleForTesting
@@ -226,12 +281,14 @@ class SmsImportReport {
   final int recognised;
   final int parseable;
   final int imported;
+  final int balanceUpdates;
 
   const SmsImportReport({
     this.selectedRows = 0,
     this.recognised = 0,
     this.parseable = 0,
     this.imported = 0,
+    this.balanceUpdates = 0,
   });
 }
 
@@ -253,7 +310,7 @@ Future<SmsImportReport> ingestSelectedInboxReport(
   SmsSourceSelection source,
 ) async {
   if (!source.canSave) throw StateError('Select a valid SMS source first');
-  int rows = 0, recognised = 0, parseable = 0, imported = 0;
+  int rows = 0, recognised = 0, parseable = 0, imported = 0, balanceUpdates = 0;
   final parser = SmsParserService.instance;
   for (final message in messages) {
     if (!source.accepts(message.subscriptionId)) continue;
@@ -262,10 +319,15 @@ Future<SmsImportReport> ingestSelectedInboxReport(
     final sender = message.address;
     if (body == null || sender == null || !parser.isMomoSms(sender)) continue;
     recognised++;
-    final timestamp = message.date != null
-        ? DateTime.fromMillisecondsSinceEpoch(message.date!)
-        : DateTime.now();
-    if (parser.parseSms(body, sender, timestamp: timestamp) == null) continue;
+    // Undated inbox rows cannot be reliably deduplicated across refreshes.
+    if (message.date == null) continue;
+    final timestamp = DateTime.fromMillisecondsSinceEpoch(message.date!);
+    if (parser.parseSms(body, sender, timestamp: timestamp) == null) {
+      if (await provider.recordBalanceNotice(
+        body, sender, timestamp: timestamp, subscriptionId: message.subscriptionId, refresh: false,
+      )) balanceUpdates++;
+      continue;
+    }
     parseable++;
     final tx = await provider.processSms(
       body,
@@ -276,11 +338,12 @@ Future<SmsImportReport> ingestSelectedInboxReport(
     );
     if (tx != null) imported++;
   }
-  if (imported > 0) await provider.refreshDashboard();
+  if (imported > 0 || balanceUpdates > 0) await provider.refreshDashboard();
   return SmsImportReport(
     selectedRows: rows,
     recognised: recognised,
     parseable: parseable,
     imported: imported,
+    balanceUpdates: balanceUpdates,
   );
 }

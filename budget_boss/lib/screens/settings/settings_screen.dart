@@ -290,7 +290,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               'SMS reported for selected source: ${report.selectedRows}\n'
                               'Recognised MoMo senders: ${report.recognised}\n'
                               'Completed, readable receipts: ${report.parseable}\n'
-                              'New records: ${report.imported}\n\n'
+                              'New records: ${report.imported}\n'
+                              'Updated balance snapshots: ${report.balanceUpdates}\n\n'
                               '${report.selectedRows == 0 ? "Android returned no inbox SMS for this source. Check the SIM selection." : report.recognised == 0 ? "No recognised MoMo senders were found on this source." : report.parseable == 0 ? "Messages may be pending, failed, or in an unsupported receipt format." : "Previously recorded transactions are not duplicated. Pending requests are not counted."}'
                             ),
                           ),

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' hide Transaction;
 import 'package:budget_boss/core/constants/app_constants.dart';
 import 'package:budget_boss/models/transaction.dart';
+import 'package:budget_boss/models/wallet.dart';
 import 'package:budget_boss/providers/app_provider.dart';
 import 'package:budget_boss/services/database_service.dart';
 import 'package:budget_boss/services/sms_source_service.dart';
@@ -344,6 +345,63 @@ void main() {
         provider.dispose();
       },
     );
+
+    test('Home refresh resynchronizes selected SMS and balance-only notices without duplicate or fake spending', () async {
+      final provider = AppProvider();
+      await provider.initialize();
+      final source = SmsSourceSelection.forSim(const SmsSimOption(id: 42, slotIndex: 1, carrier: 'Telecel'));
+      await SmsSourceService.instance.saveSelection(source);
+      final now = DateTime.now();
+      const paid = '000000000000000 Confirmed. GHS2.00 paid to Example Shop. Your new Telecel Cash balance is GHS47.54.';
+      String request(String amount) => '000000000000001 confirmed. Your bundle purchase request of GHS1.00 has been received at 08:50:13. Kindly wait for confirmation. Your new Telecel Cash balance is GHS$amount.';
+      final messages = [
+        inboxMessage(42, now.subtract(const Duration(minutes: 10)), sender: 'T-CASH', body: paid),
+        inboxMessage(42, now.subtract(const Duration(minutes: 2)), sender: 'T-CASH', body: request('46.54')),
+        inboxMessage(42, now, sender: 'T-CASH', body: request('45.54')),
+        inboxMessage(17, now.add(const Duration(seconds: 1)), sender: 'T-CASH', body: request('999.00')),
+      ];
+      var scans = 0;
+      Future<SmsImportReport> scan() async {
+        scans++;
+        return ingestSelectedInboxReport(provider, messages, source);
+      }
+      final report = await refreshDashboardWithInbox(provider, supported: true,
+        hasPermission: () async => true, importInbox: scan);
+      expect(report?.imported, 1);
+      expect(report?.balanceUpdates, 2);
+      const wallet = WalletKey(MomoProvider.vodafone, 42);
+      expect(provider.walletOverview.latestReportedBalance(wallet)?.balance, 45.54);
+      expect(provider.transactions.single.balance, 47.54);
+      expect(provider.transactions.single.smsSubscriptionId, 42);
+      expect(provider.totalSpendingThisMonth, 2);
+      final repeat = await refreshDashboardWithInbox(provider, supported: true,
+        hasPermission: () async => true, importInbox: scan);
+      expect(repeat?.imported, 0);
+      expect(repeat?.balanceUpdates, 0);
+      expect(scans, 2);
+      expect(await db.getTransactionCount(), 1);
+      expect((await db.getBalanceSnapshots()).single.balance, 45.54);
+      final newer = inboxMessage(42, now.add(const Duration(minutes: 5)),
+        sender: 'T-CASH', body: 'Confirmed. GHS5.00 paid to Example Market. Your new Telecel Cash balance is GHS40.54.');
+      await ingestSelectedInboxReport(provider, [newer], source);
+      expect(provider.walletOverview.latestReportedBalance(wallet)?.balance, 40.54);
+      expect(provider.totalSpendingThisMonth, 7);
+      provider.dispose();
+    });
+
+    test('Home refresh without SMS permission only reloads saved records', () async {
+      final provider = AppProvider();
+      await provider.initialize();
+      var scanned = false;
+      final result = await refreshDashboardWithInbox(provider, supported: true,
+        hasPermission: () async => false,
+        importInbox: () async { scanned = true; return const SmsImportReport(); });
+      expect(result, isNull);
+      expect(scanned, isFalse);
+      expect(provider.loadError, isNull);
+      provider.dispose();
+    });
+
     test(
       'v1 database migration retains financial records and leaves old SIM unknown',
       () async {
@@ -388,6 +446,7 @@ void main() {
         });
         await old.close();
         final upgraded = await db.database;
+        expect(await upgraded.query('wallet_balance_snapshots'), isEmpty);
         final loaded = await db.getTransactions();
         expect(loaded.single.id, 'legacy');
         expect(loaded.single.smsSubscriptionId, isNull);

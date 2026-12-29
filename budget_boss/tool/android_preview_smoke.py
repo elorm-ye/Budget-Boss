@@ -1,5 +1,6 @@
 """Verify the actual release APK through onboarding and the manual-entry path."""
 import re
+from pathlib import Path
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -32,12 +33,27 @@ def find(label, *, tap=False, seconds=45):
         time.sleep(1)
     raise RuntimeError("Screen did not show: " + label)
 
-print(adb("install", "dist/budget-boss.apk"))
-print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
-find("Welcome to")
-find("Skip", tap=True)
-# Skip must allow use without requesting SMS permission.
-find("Reported wallet balances")
+previous = Path("dist/previous.apk")
+if previous.is_file():
+    print(adb("install", str(previous)))
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
+    find("Welcome to")
+    find("Skip", tap=True)
+    find("Reported wallet balances")
+    # Upgrade in place with the exact previously published signed APK. A
+    # persisted onboarding preference proves the app data was retained.
+    adb("shell", "am", "force-stop", PACKAGE)
+    print(adb("install", "-r", "dist/budget-boss.apk"))
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
+    find("Reported wallet balances")
+    print("BUDGET_BOSS_SIGNED_UPGRADE_SMOKE_OK", flush=True)
+else:
+    print(adb("install", "dist/budget-boss.apk"))
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
+    find("Welcome to")
+    find("Skip", tap=True)
+    # Skip must allow use without requesting SMS permission.
+    find("Reported wallet balances")
 find("All Wallets")
 find("Activity", tap=True)
 find("Transactions")

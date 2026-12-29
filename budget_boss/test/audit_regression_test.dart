@@ -107,6 +107,16 @@ void main() {
         2.00,
       );
     });
+    test('reported balance notice never fabricates a payment', () {
+      const request = 'Confirmed. Your bundle purchase request of GHS1.00 has been received. Kindly wait for confirmation. Your new Telecel Cash balance is GHS45.54.';
+      expect(parser.parseSms(request, 'T-CASH'), isNull);
+      expect(parser.parseBalanceOnlyNotice(request, 'T-CASH'), 45.54);
+      expect(parser.parseBalanceOnlyNotice(request, 'MoMo'), isNull);
+      expect(parser.parseBalanceOnlyNotice(request, 'Unrelated'), isNull);
+      expect(parser.parseBalanceOnlyNotice('Your wallet balance is GHS25.00', 'MoMo'), 25);
+      expect(parser.parseBalanceOnlyNotice('Your wallet balance is GHS25.00. Failed payment.', 'MoMo'), isNull);
+      expect(parser.parseBalanceOnlyNotice('Pending payment. Your wallet balance is GHS25.00', 'MoMo'), isNull);
+    });
     test('does not guess ambiguous incoming/outgoing directions', () {
       expect(parser.parseSms('Money sent and received: GHS50.', 'MTN'), isNull);
       expect(parser.parseSms('Transaction reversal GHS50.', 'MoMo'), isNull);
