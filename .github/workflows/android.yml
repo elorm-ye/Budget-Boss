@@ -2,7 +2,7 @@ name: Android preview
 
 on:
   push:
-    branches: [main, docs/budget-boss-release]
+    branches: [main, docs/budget-boss-release, security/v1.4.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -47,7 +47,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Install SQLite test library
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev tcl libssl-dev
       - run: flutter test
       - name: Exercise encrypted migration with pinned SQLCipher
         run: |
