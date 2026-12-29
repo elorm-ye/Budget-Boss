@@ -146,6 +146,54 @@ jobs:
             signed=true
           fi
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
+      - name: Prepare temporary same-signer previous APK for migration diagnosis
+        if: steps.verify.outputs.signed != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          latest="$(gh release view --json tagName --jq .tagName)"
+          gh release download "$latest" --pattern update.json --output "$RUNNER_TEMP/previous-update.json"
+          gh release download "$latest" --pattern budget-boss.apk --output "$RUNNER_TEMP/previous-original.apk"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          previous = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "previous-update.json")))
+          apk = pathlib.Path(os.environ["RUNNER_TEMP"]) / "previous-original.apk"
+          assert previous["schema"] == 1
+          assert previous["certificate"] == os.environ["EXPECTED_CERT"]
+          assert previous["build"] < int(os.environ["GITHUB_RUN_NUMBER"])
+          assert apk.stat().st_size == previous["size"]
+          with apk.open("rb") as file:
+              assert hashlib.file_digest(file, "sha256").hexdigest() == previous["sha256"]
+          PY
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          certs="$("$apksigner" verify --verbose --print-certs "$RUNNER_TEMP/previous-original.apk")"
+          [[ "$(python3 tool/apk_signer_certificate.py <<< "$certs")" == "$EXPECTED_CERT" ]]
+          # The debug key never leaves this runner. Only the throwaway test
+          # APK is uploaded, and unsigned/test outputs cannot be published.
+          test_key="$RUNNER_TEMP/migration-test.jks"
+          trap 'rm -f "$test_key"' EXIT
+          keytool -genkeypair -keystore "$test_key" -storetype JKS -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 2 -noprompt
+          "$apksigner" sign --ks "$test_key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out dist/previous-test.apk "$RUNNER_TEMP/previous-original.apk"
+          "$apksigner" sign --ks "$test_key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "$RUNNER_TEMP/current-test.apk" dist/budget-boss.apk
+          mv "$RUNNER_TEMP/current-test.apk" dist/budget-boss.apk
+          (cd dist && sha256sum budget-boss.apk > budget-boss.apk.sha256)
+          "$apksigner" verify --verbose --print-certs dist/previous-test.apk > "$RUNNER_TEMP/test-old-cert.txt"
+          "$apksigner" verify --verbose --print-certs dist/budget-boss.apk > "$RUNNER_TEMP/test-new-cert.txt"
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, "tool")
+          from apk_signer_certificate import CERT_LINE
+          def certificate(name):
+              lines = (pathlib.Path(os.environ["RUNNER_TEMP"]) / name).read_text().splitlines()
+              assert [s.strip() for s in lines if s.strip().startswith("Number of signers:")] == ["Number of signers: 1"]
+              certs = {m.group(1).lower() for line in lines if (m := CERT_LINE.fullmatch(line.strip()))}
+              assert len(certs) == 1
+              return certs.pop()
+          assert certificate("test-old-cert.txt") == certificate("test-new-cert.txt")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: budget-boss-android
@@ -203,7 +251,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 budget_boss/tool/android_preview_smoke.py
+          script: bash budget_boss/tool/run_android_preview.sh
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && needs.build.outputs.signed == 'true'
     needs: [build, preview]

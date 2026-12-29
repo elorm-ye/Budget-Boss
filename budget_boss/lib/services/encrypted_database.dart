@@ -1,7 +1,6 @@
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'dart:ffi';
 import 'dart:io';
-import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqlite3/open.dart';
@@ -44,6 +43,7 @@ void _check(native.Database db) {
 // with a separate SQLite lock, released by the OS on process death.
 void migrateToCipher(String path, String hex) {
   final key = _literal(hex);
+  _trace('migration_lock');
   final guard = native.sqlite3.open('$path.lock');
   try {
     guard.execute('PRAGMA busy_timeout=30000');
@@ -56,21 +56,39 @@ void migrateToCipher(String path, String hex) {
       if (partial.existsSync()) partial.deleteSync();
     }
     stage.createSync(exclusive: true);
+    _trace('migration_source');
     final db = native.sqlite3.open(path, mode: native.OpenMode.readWrite);
     late int version;
     try {
+      _trace('migration_integrity');
       _check(db);
       version = db.userVersion;
       if (version < 1 || version > 4) throw StateError('Unsupported schema');
+      _trace('migration_journal');
+      // Android may persist WAL mode even after the old process exits.
+      // The checkpoint must finish before replacing the SQLite file.
       if (db.select('PRAGMA journal_mode=DELETE').single.values.single !=
           'delete') {
         throw StateError('Busy database');
       }
+      // Android's SQLite may leave a TRUNCATE/PERSIST journal from an
+      // earlier connection. Let SQLite finalize a rollback transaction in
+      // DELETE mode; write only the unchanged schema version.
+      db.execute('BEGIN IMMEDIATE');
+      db.execute('PRAGMA user_version=$version');
+      db.execute('COMMIT');
       db.execute('PRAGMA temp_store=MEMORY');
+      _trace('migration_attach');
       db.execute('ATTACH DATABASE ? AS encrypted KEY $key', [stage.path]);
+      if (db.select('PRAGMA encrypted.journal_mode=DELETE').single.values.single !=
+          'delete') {
+        throw StateError('Busy staging database');
+      }
       db.execute('BEGIN EXCLUSIVE');
+      _trace('migration_export');
       db.select("SELECT sqlcipher_export('encrypted')");
       db.execute('PRAGMA encrypted.user_version=$version');
+      _trace('migration_compare');
       for (final row in db.select(
         "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
       )) {
@@ -90,31 +108,63 @@ void migrateToCipher(String path, String hex) {
     } finally {
       db.dispose();
     }
+    _trace('migration_verify');
     final copy = native.sqlite3.open(
       stage.path,
       mode: native.OpenMode.readOnly,
     );
     try {
+      _trace('migration_copy_key');
       copy.execute('PRAGMA key=$key');
+      _trace('migration_copy_integrity');
       _check(copy);
-      if (copy.userVersion != version ||
-          _plain(stage) ||
-          copy.select('PRAGMA cipher_integrity_check').isNotEmpty) {
-        throw StateError('Encrypted copy verification failed');
+      _trace('migration_copy_version');
+      if (copy.userVersion != version) {
+        throw StateError('Encrypted copy schema verification failed');
+      }
+      _trace('migration_copy_header');
+      if (_plain(stage)) {
+        throw StateError('Encrypted copy header verification failed');
+      }
+      _trace('migration_copy_hmac');
+      if (copy.select('PRAGMA cipher_integrity_check').isNotEmpty) {
+        throw StateError('Encrypted copy HMAC verification failed');
       }
     } finally {
       copy.dispose();
     }
-    for (final suffix in ['-journal', '-wal', '-shm']) {
-      if (File('$path$suffix').existsSync() ||
-          File('${stage.path}$suffix').existsSync()) {
-        throw StateError('Database sidecar present');
+    _trace('migration_sidecars');
+    for (final (base, name) in [(path, 'source'), (stage.path, 'stage')]) {
+      for (final (suffix, kind) in [
+        ('-journal', 'journal'),
+        ('-wal', 'wal'),
+        ('-shm', 'shm'),
+      ]) {
+        final sidecar = File('$base$suffix');
+        if (!sidecar.existsSync()) continue;
+        // A zero-length file has no recovery frames. Both DBs have been
+        // integrity-checked and closed under the migration guard.
+        if (sidecar.lengthSync() == 0) {
+          _trace('migration_empty_sidecar');
+          sidecar.deleteSync();
+        } else {
+          _trace('migration_${name}_$kind');
+          throw StateError('Database sidecar present');
+        }
       }
     }
+    _trace('migration_replace');
     stage.renameSync(path);
   } finally {
     guard.dispose();
   }
+}
+
+// A top-level callback receives only sendable values. Avoid capturing a
+// database service, in-flight Future, or platform channel in an isolate closure.
+void _migrateWallet((String, String) request) {
+  loadCipher();
+  migrateToCipher(request.$1, request.$2);
 }
 
 // A platform message can be backed by read-only engine memory. Consume it
@@ -147,10 +197,7 @@ Future<Database> openWallet(
     final hex = encodeWalletKey(bytes);
     stage = 'migration';
     if (provision && await file.exists()) {
-      await Isolate.run(() {
-        loadCipher();
-        migrateToCipher(path, hex);
-      });
+      await compute(_migrateWallet, (path, hex));
     }
     stage = 'connection';
     final db = await openCipherWallet(path, hex, create, upgrade);
