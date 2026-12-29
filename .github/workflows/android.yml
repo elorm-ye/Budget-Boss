@@ -34,6 +34,8 @@ jobs:
       - name: Install SQLite test library
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter test
+      - name: Test APK signer output parser
+        run: python3 -m unittest discover -s tool -p 'test_apk_signer_certificate.py'
       - name: Build APK (permanent signer only for approved main)
         env:
           KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEYSTORE_BASE64 || '' }}
@@ -74,15 +76,21 @@ jobs:
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk dist/budget-boss.apk
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          "$apksigner" verify --verbose dist/budget-boss.apk
+          certs="$("$apksigner" verify --verbose --print-certs dist/budget-boss.apk)"
+          printf '%s\n' "$certs"
+          cert="$(python3 tool/apk_signer_certificate.py <<< "$certs")"
           version="$(awk '/^version:/ {split($2, v, "+"); print v[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf '%s\n' "$version" > dist/version.txt
           cd dist
           sha256sum budget-boss.apk > budget-boss.apk.sha256
-          cert="$("$apksigner" verify --print-certs budget-boss.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+
           signed=false
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ && "$cert" == "$EXPECTED_CERT" ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request && -n "$EXPECTED_CERT" ]]; then
+            if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$cert" != "$EXPECTED_CERT" ]]; then
+              echo "::error::Verified APK signer differs from pinned certificate; refusing publication."
+              exit 1
+            fi
             aapt="$(dirname "$apksigner")/aapt"
             badging="$("$aapt" dump badging budget-boss.apk)"
             actual_code="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")"
