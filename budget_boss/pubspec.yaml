@@ -1,7 +1,7 @@
 name: budget_boss
 description: "Personal Finance Tracker for Ghanaian Mobile Money users"
 publish_to: 'none'
-version: 1.4.2+62
+version: 1.4.3+65
 
 environment:
   sdk: ^3.11.5

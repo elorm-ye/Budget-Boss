@@ -607,7 +607,16 @@ void showExportSheet(BuildContext context) {
               Navigator.pop(ctx);
               try {
                 if (!await confirmSensitiveAction(context) || !context.mounted) return;
-                await ExportService.instance.exportToPdf(wallet: wallet, activeSims: overview.sims);
+                final messenger = ScaffoldMessenger.of(context);
+                final progress = messenger.showSnackBar(const SnackBar(
+                  content: Text('Preparing PDF statement…'),
+                  duration: Duration(seconds: 30),
+                ));
+                try {
+                  await ExportService.instance.exportToPdf(wallet: wallet, activeSims: overview.sims);
+                } finally {
+                  progress.close();
+                }
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('PDF export failed. Please try again.')),

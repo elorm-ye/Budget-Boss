@@ -1,4 +1,5 @@
 Cedi-Regular and Cedi-Bold are subsets of Noto Sans containing U+20B5.
+Statement-Regular is a Latin and currency subset of Noto Sans used for PDF statements.
 Copyright:
   2010,2012-2020, Google Inc.
   2015-2020, Google LLC.
