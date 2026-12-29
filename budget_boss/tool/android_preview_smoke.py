@@ -120,12 +120,15 @@ def create_fixture():
     find(AMOUNT)
     click("Budgets")
     click("Create Budget")
-    # The older Flutter DropDownButtonFormField exposes its floating
-    # Category label as non-clickable semantics. It still accepts a tap
-    # within the field. Use the known amount field as a positional anchor
-    # only when the visible label itself is unavailable.
+    # Older DropdownButtonFormField renders the label and menu rows
+    # as non-clickable accessibility text. Tap the row center; if the
+    # floating label doesn't open the menu, use the actual amount field
+    # as an adjacent positional anchor for the dropdown.
+    def choose_category():
+        find(CATEGORY, tap=True, seconds=6, exact=False)
     try:
         find("Category", tap=True, seconds=5)
+        choose_category()
     except RuntimeError:
         fields = []
         for node in screen().iter("node"):
@@ -136,8 +139,16 @@ def create_fixture():
         if len(fields) != 1:
             raise RuntimeError("Legacy budget amount field not found")
         y1, x1, x2, y2 = fields[0]
-        adb("shell", "input", "tap", str((x1+x2)//2), str(y1 - ((y2-y1)//2)))
-    click(CATEGORY, exact=False)
+        adb("shell", "input", "tap", str((x1+x2)//2), str(y1 - int((y2-y1)*0.8)))
+        try:
+            choose_category()
+        except RuntimeError:
+            # All data in this disposable emulator is synthetic.
+            for node in screen().iter("node"):
+                label = node.get("text", "") + " " + node.get("content-desc", "")
+                if label.strip() and any(x in label for x in ("Category", "Budget", "Food", "Weekly", "Monthly", "Yearly", "Shopping", "Bills")):
+                    print("Fixture control:", label, node.get("class"), node.get("bounds"), node.get("clickable"), flush=True)
+            raise
     type_field(0, "200")
     click("Create Budget")
     find(CATEGORY)
