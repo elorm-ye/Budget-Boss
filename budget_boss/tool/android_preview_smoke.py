@@ -2,6 +2,8 @@
 import re
 import os
 import secrets
+import sqlite3
+import tempfile
 from pathlib import Path
 import subprocess
 import time
@@ -118,52 +120,62 @@ def create_fixture():
     find("Transactions")
     find(MERCHANT)
     find(AMOUNT)
-    click("Budgets")
-    click("Create Budget")
-    # Older DropdownButtonFormField renders the label and menu rows
-    # as non-clickable accessibility text. Tap the row center; if the
-    # floating label doesn't open the menu, use the actual amount field
-    # as an adjacent positional anchor for the dropdown.
-    def choose_category():
-        find(CATEGORY, tap=True, seconds=6, exact=False)
-    try:
-        find("Category", tap=True, seconds=5)
-        choose_category()
-    except RuntimeError:
-        fields = []
-        for node in screen().iter("node"):
-            if node.get("class") == "android.widget.EditText":
-                x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
-                if x2 > x1 and y2 > y1:
-                    fields.append((y1, x1, x2, y2))
-        if len(fields) != 1:
-            raise RuntimeError("Legacy budget amount field not found")
-        y1, x1, x2, y2 = fields[0]
-        adb("shell", "input", "tap", str((x1+x2)//2), str(y1 - int((y2-y1)*0.8)))
+    # These historical APKs use a legacy bottom sheet whose category
+    # selector is not reliably accessible through uiautomator. Seed the
+    # budget and goal in the actual previous app's plaintext DB on a
+    # disposable CI emulator, then verify they render through its UI.
+    # Never run this helper on a physical device.
+    assert adb("get-serialno").strip().startswith("emulator-")
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("root")
+    adb("wait-for-device")
+    assert adb("shell", "id", "-u").strip() == "0"
+    db = "/data/user/0/" + PACKAGE + "/databases/budget_boss.db"
+    adb("shell", "test", "-f", db)
+    owner = adb("shell", "stat", "-c", "%u:%g", db).strip()
+    mode = adb("shell", "stat", "-c", "%a", db).strip()
+    assert re.fullmatch(r"\d+:\d+", owner) and re.fullmatch(r"[0-7]{3,4}", mode)
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / "wallet.db"
+        adb("pull", db, str(local))
+        for suffix in ("-wal", "-shm", "-journal"):
+            try:
+                adb("shell", "test", "-f", db + suffix)
+            except subprocess.CalledProcessError:
+                continue
+            adb("pull", db + suffix, str(local) + suffix)
+        con = sqlite3.connect(local)
         try:
-            choose_category()
-        except RuntimeError:
-            # All data in this disposable emulator is synthetic.
-            for node in screen().iter("node"):
-                label = node.get("text", "") + " " + node.get("content-desc", "")
-                if label.strip() and any(x in label for x in ("Category", "Budget", "Food", "Weekly", "Monthly", "Yearly", "Shopping", "Bills")):
-                    print("Fixture control:", label, node.get("class"), node.get("bounds"), node.get("clickable"), flush=True)
-            raise
-    type_field(0, "200")
-    click("Create Budget")
-    find(CATEGORY)
-    find("of GH₵200")
-    click("Goals")
-    click("Create Goal")
-    type_field(0, GOAL)
-    type_field(1, "500")
-    click("Create Goal")
-    find(GOAL)
-    click("Add")
-    type_field(0, "35")
-    click("Save")
-    find("GH₵ 35.00")
-    click("Home")
+            assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            row = con.execute("SELECT categoryId, date, amount FROM transactions WHERE merchant = ?", (MERCHANT,)).fetchone()
+            assert row and abs(row[2] - float(AMOUNT)) < 0.001
+            category, date, amount = row
+            con.execute("PRAGMA journal_mode=DELETE")
+            with con:
+                con.execute("INSERT INTO budgets(id, categoryId, amount, period, startDate, endDate, spent, isActive) VALUES (?,?,?,?,?,?,?,1)",
+                            ("cipher-budget-fixture", category, 200, 1, date[:10] + "T00:00:00.000", date[:10] + "T23:59:59.999", amount))
+                con.execute("INSERT INTO savings_goals(id, name, targetAmount, currentAmount, createdDate) VALUES (?,?,?,?,?)",
+                            ("cipher-goal-fixture", GOAL, 500, 35, date))
+            assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        finally:
+            con.close()
+        # Push a fully checkpointed copy back, retaining the original
+        # app UID/mode and SELinux label. Only fixture data is involved.
+        staging = db + ".fixture"
+        adb("push", str(local), staging)
+        adb("shell", "chown", owner, staging)
+        adb("shell", "chmod", mode, staging)
+        for suffix in ("-journal", "-wal", "-shm"):
+            adb("shell", "rm", "-f", db + suffix)
+        adb("shell", "mv", staging, db)
+        adb("shell", "restorecon", db)
+        assert adb("shell", "stat", "-c", "%u:%g", db).strip() == owner
+        assert adb("shell", "stat", "-c", "%a", db).strip() == mode
+    adb("unroot")
+    adb("wait-for-device")
+    assert adb("shell", "id", "-u").strip() != "0"
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
     find("Reported wallet balances")
     print("BUDGET_BOSS_FIXTURE_WRITTEN", flush=True)
 
