@@ -15,7 +15,7 @@ def screen():
     adb("shell", "uiautomator", "dump", "/sdcard/budget-boss-smoke.xml")
     return ET.fromstring(adb("shell", "cat", "/sdcard/budget-boss-smoke.xml"))
 
-def find(label, *, tap=False, seconds=45):
+def find(label, *, tap=False, seconds=45, exact=False, clickable=False):
     labels = (label,) if isinstance(label, str) else label
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -23,7 +23,13 @@ def find(label, *, tap=False, seconds=45):
             root = screen()
             for node in root.iter("node"):
                 text = node.get("text", "") + " " + node.get("content-desc", "")
-                if any(option.lower() in text.lower() for option in labels):
+                values = [node.get("text", ""), node.get("content-desc", "")]
+                matches = any(
+                    (option.casefold() in [line.strip().casefold() for value in values for line in value.splitlines()])
+                    if exact else (option.lower() in text.lower())
+                    for option in labels
+                )
+                if matches and (not clickable or node.get("clickable") == "true"):
                     if tap:
                         x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
                         adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
@@ -58,6 +64,77 @@ def enter_pin(pin):
         adb("shell", "input", "tap", *keys[digit])
         time.sleep(0.15)
 
+# Use only fictional records on the disposable CI emulator. Creating them
+# through the actual UI also checks that prior versions wrote usable data.
+MERCHANT = "CipherMigrationFixture"
+GOAL = "CipherReserveFixture"
+AMOUNT = "14.35"
+CATEGORY = "Food & Groceries"
+
+def click(label, *, exact=True):
+    find(label, tap=True, exact=exact, clickable=True)
+
+def type_field(label, value):
+    find(label, tap=True)
+    adb("shell", "input", "text", value)
+    # Dismiss the input method; the sheet remains open.
+    if re.search(r"m(?:InputShown|IsInputViewShown|ShowRequested)=true",
+                 adb("shell", "dumpsys", "input_method")):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+def create_fixture():
+    click("Add")
+    find("Add Transaction")
+    type_field("Amount (GH", AMOUNT)
+    type_field("Merchant / Description", MERCHANT)
+    click("Category", exact=False)
+    click(CATEGORY, exact=False)
+    click("Add Transaction")
+    find("Reported wallet balances")
+    click("Activity")
+    find("Transactions")
+    find(MERCHANT)
+    find(AMOUNT)
+    click("Budgets")
+    click("Create Budget")
+    click("Category", exact=False)
+    click(CATEGORY, exact=False)
+    type_field("Budget Amount (GH", "200")
+    click("Create Budget")
+    find(CATEGORY)
+    find("of GH₵200")
+    click("Goals")
+    click("Create Goal")
+    type_field("Goal Name", GOAL)
+    type_field("Target Amount (GH", "500")
+    click("Create Goal")
+    find(GOAL)
+    click("Add")
+    type_field("Amount to save (GH", "35")
+    click("Save")
+    find("GH₵ 35.00")
+    click("Home")
+    find("Reported wallet balances")
+    print("BUDGET_BOSS_FIXTURE_WRITTEN", flush=True)
+
+def verify_fixture():
+    find("Reported wallet balances")
+    click("Activity")
+    find("Transactions")
+    find(MERCHANT)
+    find(AMOUNT)
+    click("Budgets")
+    find(CATEGORY)
+    find("of GH₵200")
+    find("GH₵186 remaining")
+    click("Goals")
+    find(GOAL)
+    find("GH₵ 35.00")
+    find("of GH₵500 target")
+    click("Home")
+    find("Reported wallet balances")
+    print("BUDGET_BOSS_FIXTURE_PRESERVED", flush=True)
+
 previous = Path("dist/previous.apk")
 if previous.is_file():
     print(adb("install", str(previous)))
@@ -65,12 +142,15 @@ if previous.is_file():
     find("Welcome to")
     find("Skip", tap=True)
     find("Reported wallet balances")
-    # Upgrade in place with the exact previously published signed APK. A
-    # persisted onboarding preference proves the app data was retained.
+    create_fixture()
+    verify_fixture()
+    # Upgrade in place with the exact previously published signed APK and
+    # populated database. A restart and the unique records prove retention.
     adb("shell", "am", "force-stop", PACKAGE)
     print(adb("install", "-r", "dist/budget-boss.apk"))
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
     find("Reported wallet balances")
+    verify_fixture()
     print("BUDGET_BOSS_SIGNED_UPGRADE_SMOKE_OK", flush=True)
 else:
     print(adb("install", "dist/budget-boss.apk"))
@@ -79,10 +159,13 @@ else:
     find("Skip", tap=True)
     # Skip must allow use without requesting SMS permission.
     find("Reported wallet balances")
+    create_fixture()
+    verify_fixture()
 # Force a new process to reopen the persisted Keystore envelope and database.
 adb("shell", "am", "force-stop", PACKAGE)
 adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
 find("Reported wallet balances")
+verify_fixture()
 print("BUDGET_BOSS_COLD_REOPEN_OK", flush=True)
 find("All Wallets")
 find("Activity", tap=True)

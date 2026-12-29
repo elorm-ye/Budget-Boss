@@ -154,7 +154,11 @@ jobs:
   preview:
     runs-on: ubuntu-latest
     needs: build
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [26, 34]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -195,7 +199,7 @@ jobs:
       - name: Verify installed APK starts on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
           disable-animations: true
