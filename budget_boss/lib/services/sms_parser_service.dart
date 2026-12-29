@@ -101,6 +101,41 @@ class SmsParserService {
     );
   }
 
+  /// Balance snapshots are separate from spending/income. In particular the
+  /// T-CASH bundle request reports a new cash balance before final confirmation.
+  /// Never infer a transaction from that message and never accept failed/OTP notices.
+  double? parseBalanceOnlyNotice(String body, String sender) {
+    final provider = detectProvider(sender);
+    if (provider == MomoProvider.unknown ||
+        RegExp(r'\b(?:failed|unsuccessful|declined|cancelled|canceled|insufficient|otp|verification code|pin|password)\b',
+          caseSensitive: false).hasMatch(body)) return null;
+    final explicitlyReported = RegExp(
+      r'\bYour\s+(?:(?:new|current|available)\s+)?(?:Telecel Cash|MTN MoMo|AT Money|wallet|MoMo)\s+balance\s*(?:is\s+|[:=]\s*)' +
+          '$_currency\\s*' + _number,
+      caseSensitive: false,
+    );
+    final match = explicitlyReported.firstMatch(body);
+    if (match == null) return null;
+    final label = match.group(0)!.toLowerCase();
+    if ((label.contains('telecel cash') && provider != MomoProvider.vodafone) ||
+        (label.contains('mtn momo') && provider != MomoProvider.mtn) ||
+        (label.contains('at money') && provider != MomoProvider.airtelTigo)) return null;
+    if (_notCompleted.hasMatch(body)) {
+      final knownTelecelRequest = provider == MomoProvider.vodafone &&
+          label.contains('telecel cash') &&
+          RegExp(r'\bconfirmed\b', caseSensitive: false).hasMatch(body) &&
+          RegExp(r'\b(?:bundle|airtime) purchase request\b', caseSensitive: false).hasMatch(body) &&
+          RegExp(r'\bwait for confirmation\b', caseSensitive: false).hasMatch(body);
+      if (!knownTelecelRequest) return null;
+    } else {
+      // A standalone balance notice is safe; a transaction with ambiguous
+      // direction is not interpreted as a payment. Only accept a direct report.
+      final before = body.substring(0, match.start).trim();
+      if (before.isNotEmpty) return null;
+    }
+    return _parseNumber(match.group(1));
+  }
+
   static double? _parseNumber(String? text) {
     final value = text == null
         ? null

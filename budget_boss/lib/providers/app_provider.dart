@@ -20,6 +20,7 @@ class AppProvider extends ChangeNotifier {
 
   List<Transaction> _transactions = [];
   List<SmsSimOption> _activeWalletSims = [];
+  List<WalletBalanceSnapshot> _balanceSnapshots = [];
   WalletKey? _selectedWallet;
   List<Transaction> _recentTransactions = [];
   List<Budget> _budgets = [];
@@ -41,7 +42,7 @@ class AppProvider extends ChangeNotifier {
 
   List<Transaction> get transactions => _transactions;
   List<Transaction> get recentTransactions => _recentTransactions;
-  WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims);
+  WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims, balanceSnapshots: _balanceSnapshots);
   WalletKey? get selectedWallet => walletOverview.keys.contains(_selectedWallet) ? _selectedWallet : null;
   List<Transaction> get walletTransactions => walletOverview.recordsFor(selectedWallet);
   void selectWallet(WalletKey? key) {
@@ -111,6 +112,7 @@ class AppProvider extends ChangeNotifier {
     final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1));
 
     _transactions = await _db.getTransactions();
+    _balanceSnapshots = await _db.getBalanceSnapshots();
     try { _activeWalletSims = await SmsSourceService.instance.activeSubscriptions(); } catch (_) { _activeWalletSims = []; }
     if (!walletOverview.keys.contains(_selectedWallet)) _selectedWallet = null;
     _recentTransactions = _transactions.take(10).toList();
@@ -178,7 +180,10 @@ class AppProvider extends ChangeNotifier {
     if (!source.accepts(subscriptionId)) return null;
 
     final parsed = _parser.parseSms(body, sender, timestamp: timestamp);
-    if (parsed == null) return null;
+    if (parsed == null) {
+      await recordBalanceNotice(body, sender, timestamp: timestamp, subscriptionId: subscriptionId, refresh: refresh);
+      return null;
+    }
 
     // Categories may still be initializing when the first live SMS arrives.
     final categories = await _db.getCategories();
@@ -204,6 +209,20 @@ class AppProvider extends ChangeNotifier {
     return await addTransaction(transaction, refresh: refresh) ? transaction : null;
   }
 
+
+  Future<bool> recordBalanceNotice(String body, String sender, {
+    DateTime? timestamp, int? subscriptionId, bool refresh = true,
+  }) async {
+    if (timestamp == null) return false; // Never promote an undated SMS to latest.
+    final source = await SmsSourceService.instance.readSelection();
+    if (!source.accepts(subscriptionId)) return false;
+    final balance = _parser.parseBalanceOnlyNotice(body, sender);
+    if (balance == null) return false;
+    final key = WalletKey(_parser.detectProvider(sender), normalizeSmsSubscriptionId(subscriptionId));
+    final changed = await _db.saveBalanceSnapshot(WalletBalanceSnapshot(key, balance, timestamp));
+    if (changed && refresh) await refreshDashboard();
+    return changed;
+  }
 
   Future<void> addBudget(Budget budget) async {
     await _db.insertBudget(budget);

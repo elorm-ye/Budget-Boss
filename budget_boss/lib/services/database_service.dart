@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
 import '../models/transaction.dart';
+import '../models/wallet.dart';
 import '../models/budget.dart';
 import '../models/savings_goal.dart';
 import '../models/category.dart';
@@ -32,7 +33,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _createTables,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -44,6 +45,7 @@ class DatabaseService {
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE transactions ADD COLUMN assignedWalletId TEXT');
         }
+        if (oldVersion < 4) await _createBalanceSnapshots(db);
       },
     );
   }
@@ -119,7 +121,47 @@ class DatabaseService {
     await db.execute('CREATE INDEX idx_budgets_category ON budgets(categoryId)');
 
 
+    await _createBalanceSnapshots(db);
     await _seedCategories(db);
+  }
+
+  Future<void> _createBalanceSnapshots(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS wallet_balance_snapshots (
+        walletId TEXT PRIMARY KEY,
+        balance REAL NOT NULL,
+        reportedAt INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  Future<bool> saveBalanceSnapshot(WalletBalanceSnapshot snapshot) async {
+    if (snapshot.wallet.provider == MomoProvider.unknown ||
+        !snapshot.balance.isFinite || snapshot.balance < 0) return false;
+    final db = await database;
+    return db.transaction((txn) async {
+      final existing = await txn.query('wallet_balance_snapshots',
+          columns: ['reportedAt'], where: 'walletId = ?', whereArgs: [snapshot.wallet.id]);
+      final date = snapshot.date.millisecondsSinceEpoch;
+      if (existing.isNotEmpty && (existing.first['reportedAt'] as int) >= date) return false;
+      await txn.insert('wallet_balance_snapshots', {
+        'walletId': snapshot.wallet.id, 'balance': snapshot.balance, 'reportedAt': date,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return true;
+    });
+  }
+
+  Future<List<WalletBalanceSnapshot>> getBalanceSnapshots() async {
+    final db = await database;
+    final rows = await db.query('wallet_balance_snapshots');
+    final result = <WalletBalanceSnapshot>[];
+    for (final row in rows) {
+      final key = WalletKey.fromId(row['walletId'] as String);
+      if (key == null) continue;
+      result.add(WalletBalanceSnapshot(key, (row['balance'] as num).toDouble(),
+        DateTime.fromMillisecondsSinceEpoch(row['reportedAt'] as int)));
+    }
+    return result;
   }
 
   Future<void> _seedCategories(Database db) async {

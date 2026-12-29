@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
@@ -7,6 +8,7 @@ import '../../models/transaction.dart';
 import '../../models/wallet.dart';
 import '../../widgets/common/wallet_selector.dart';
 import '../../services/export_service.dart';
+import '../../services/sms_tracking_service.dart';
 import '../settings/settings_screen.dart';
 import '../goals/goals_screen.dart' show resolveGoalIcon;
 import 'package:intl/intl.dart';
@@ -37,7 +39,7 @@ class DashboardScreen extends StatelessWidget {
         final records = overview.recordsFor(selected);
         final recent = records.take(10).toList();
         final monthly = overview.monthly(selected);
-        final receipt = selected == null ? null : overview.latestReceipt(selected);
+        final receipt = selected == null ? null : overview.latestReportedBalance(selected);
         final balance = selected == null ? overview.combinedReportedBalance : receipt?.balance;
         final balanceNote = selected == null
             ? '${overview.reportedCount} of ${overview.identified.length} identified wallets reported • legacy and cash excluded'
@@ -45,7 +47,21 @@ class DashboardScreen extends StatelessWidget {
                 ? 'No reported balance for this wallet'
                 : '${DateFormat("dd MMM, HH:mm").format(receipt.date.toLocal())} • SMS snapshot${selected.isIdentified ? "" : " • SIM not identified"}';
         return RefreshIndicator(
-          onRefresh: provider.refreshDashboard,
+          onRefresh: () async {
+            try {
+              final supported = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+              final report = await SmsTrackingService.instance.refreshHome(provider, supported: supported);
+              if (supported && report == null && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('SMS access is off. Saved records refreshed. Enable SMS access in Settings to sync balances.')),
+                );
+              }
+            } catch (_) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('SMS refresh failed. Your saved records are available; try again or check SMS source in Settings.')),
+              );
+            }
+          },
           color: AppColors.primary,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(
