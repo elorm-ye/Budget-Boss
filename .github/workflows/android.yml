@@ -194,7 +194,7 @@ jobs:
               return certs.pop()
           assert certificate("test-old-cert.txt") == certificate("test-new-cert.txt")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: budget-boss-android
           path: budget_boss/dist/
