@@ -173,7 +173,13 @@ jobs:
           [[ "$(python3 tool/apk_signer_certificate.py <<< "$certs")" == "$EXPECTED_CERT" ]]
           # The debug key never leaves this runner. Only the throwaway test
           # APK is uploaded, and unsigned/test outputs cannot be published.
-          "$apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/previous-test.apk "$RUNNER_TEMP/previous-original.apk"
+          test_key="$RUNNER_TEMP/migration-test.jks"
+          trap 'rm -f "$test_key"' EXIT
+          keytool -genkeypair -keystore "$test_key" -storetype JKS -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 2 -noprompt
+          "$apksigner" sign --ks "$test_key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out dist/previous-test.apk "$RUNNER_TEMP/previous-original.apk"
+          "$apksigner" sign --ks "$test_key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false --out "$RUNNER_TEMP/current-test.apk" dist/budget-boss.apk
+          mv "$RUNNER_TEMP/current-test.apk" dist/budget-boss.apk
+          (cd dist && sha256sum budget-boss.apk > budget-boss.apk.sha256)
           "$apksigner" verify --verbose --print-certs dist/previous-test.apk > "$RUNNER_TEMP/test-old-cert.txt"
           "$apksigner" verify --verbose --print-certs dist/budget-boss.apk > "$RUNNER_TEMP/test-new-cert.txt"
           python3 - <<'PY'
