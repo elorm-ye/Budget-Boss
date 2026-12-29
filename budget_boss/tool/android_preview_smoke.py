@@ -64,5 +64,17 @@ find("Choose individual SIM", tap=True)
 find(["SIM 1", "SIM 2", "SIM profile", "No active SIMs were reported"])
 find("Save source",tap=True)
 find("SMS source")
+# Exercise native installed-package lookup and the manual update screen.
+for _ in range(8):
+    try:
+        find("App updates", tap=True, seconds=4)
+        break
+    except RuntimeError:
+        adb("shell","input","swipe",str(width//2),str(int(height*0.80)),str(width//2),str(int(height*0.25)),"500")
+else:
+    raise RuntimeError("App updates entry missing")
+find("App updates")
+find("Installed: v")
+find(["No verified in-app update", "latest verified version", "is available", "Could not check for updates"], seconds=90)
 assert adb("shell", "pidof", PACKAGE).strip()
 print("BUDGET_BOSS_ANDROID_SMOKE_OK")

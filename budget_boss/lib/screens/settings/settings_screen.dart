@@ -8,6 +8,7 @@ import '../../widgets/common/widgets.dart';
 import '../../services/sms_tracking_service.dart';
 import '../../services/sms_source_service.dart';
 import 'sms_source_dialog.dart';
+import 'app_updates_screen.dart';
 import '../../services/security_service.dart';
 import '../../services/export_service.dart';
 import '../security/lock_screen.dart';
@@ -334,6 +335,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             SliverToBoxAdapter(
               child: SectionHeader(title: 'About'),
             ),
+            if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+              SliverToBoxAdapter(
+                child: _SettingsTile(
+                  icon: Icons.system_update_rounded,
+                  title: 'App updates',
+                  subtitle: 'Check for new versions',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AppUpdatesScreen()),
+                  ),
+                ),
+              ),
             SliverToBoxAdapter(
               child: _SettingsTile(
                 icon: Icons.info_rounded,
@@ -346,10 +358,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: _SettingsTile(
                 icon: Icons.privacy_tip_rounded,
                 title: 'Privacy Policy',
-                subtitle: 'Your data stays on your device',
+                subtitle: 'Financial data stays on your device',
                 onTap: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
                   title: const Text('Privacy'),
-                  content: const Text('Budget Boss stores financial records and matching SMS locally. SMS permission is optional; you can record transactions manually. Your chosen exports can contain sensitive information. Android backup is disabled; uninstalling may erase your records.'),
+                  content: const Text('Budget Boss stores financial records and matching SMS locally. SMS permission is optional; you can record transactions manually. Your chosen exports can contain sensitive information. Update checks contact the official GitHub Releases endpoint without sending financial data. Android backup is disabled; uninstalling may erase your records.'),
                   actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
                 )),
               ),

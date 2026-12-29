@@ -9,9 +9,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
     private var simChannel: MethodChannel? = null
+    private var updateChannel: UpdateChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updateChannel = UpdateChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         simChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_boss/sim")
         simChannel?.setMethodCallHandler { call, result ->
             if (call.method != "getActiveSubscriptions") {
@@ -45,6 +47,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updateChannel?.close()
+        updateChannel = null
         simChannel?.setMethodCallHandler(null)
         simChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
