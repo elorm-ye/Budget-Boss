@@ -247,6 +247,16 @@ if sdk >= 33:
     find(["Don't allow", "Don’t allow"], tap=True, seconds=15)
     summary_switch(expected=False)
     adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+    # A shell permission change does not reproduce an activity permission
+    # callback; relaunch as a user returning from Android app settings.
+    # Keep the denial and granted-state assertions, and verify actual grant.
+    permissions = adb("shell", "dumpsys", "package", PACKAGE)
+    assert re.search(r"android\.permission\.POST_NOTIFICATIONS: granted=true", permissions)
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    find("Reported wallet balances")
+    find("Settings", tap=True)
+    summary_switch(expected=False)
 summary_switch(expected=False, tap=True)
 summary_switch(expected=True)
 assert pending_daily_alarm(), "Android did not retain a Budget Boss alarm"
@@ -317,9 +327,12 @@ find(["No verified in-app update", "latest verified version", "is available", "C
 # Export through the real dashboard UI and native Android chooser. Only this
 # disposable emulator is rooted so we can inspect the exact shared PDF bytes;
 # the released app never obtains root or exposes a test data endpoint.
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
-find("Settings")
-adb("shell", "input", "keyevent", "KEYCODE_BACK")
+# Cold reopen from the updater instead of relying on system back-stack
+# behavior across Flutter/Android navigation modes. Preserve the existing PIN.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("Enter PIN to Unlock")
+enter_pin(pin)
 find("Reported wallet balances")
 click("Export")
 find("Export Data")
