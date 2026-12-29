@@ -44,10 +44,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   children: [
                     _PeriodTab(label: 'This Month', isSelected: _selectedPeriod == 0,
                       onTap: () => setState(() => _selectedPeriod = 0)),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 3),
                     _PeriodTab(label: 'Last Month', isSelected: _selectedPeriod == 1,
                       onTap: () => setState(() => _selectedPeriod = 1)),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 3),
                     _PeriodTab(label: '3 Months', isSelected: _selectedPeriod == 2,
                       onTap: () => setState(() => _selectedPeriod = 2)),
                   ],
@@ -96,27 +96,20 @@ class _PeriodTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? AppColors.primary : AppColors.border,
-            ),
+      child: Semantics(
+        selected: isSelected,
+        child: FilledButton(
+          onPressed: onTap,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            minimumSize: const Size(0, 48),
+            backgroundColor: isSelected ? colors.primary : colors.surfaceContainerHigh,
+            foregroundColor: isSelected ? colors.onPrimary : colors.onSurfaceVariant,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isSelected ? 24 : 10)),
           ),
-          child: Center(
-            child: Text(label,
-              style: TextStyle(
-                color: isSelected ? Colors.white : AppColors.textSecondary,
-                fontSize: 13, fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
         ),
       ),
     );
@@ -148,19 +141,19 @@ class _IncomeVsExpenseCard extends StatelessWidget {
                   label: 'Income',
                   amount: income,
                   icon: Icons.arrow_downward_rounded,
-                  color: AppColors.credit,
+                  color: Theme.of(context).colorScheme.credit,
                 ),
               ),
               Container(
                 width: 1, height: 50,
-                color: AppColors.border,
+                color: Theme.of(context).colorScheme.outlineVariant,
               ),
               Expanded(
                 child: _FlowItem(
                   label: 'Expenses',
                   amount: expenses,
                   icon: Icons.arrow_upward_rounded,
-                  color: AppColors.debit,
+                  color: Theme.of(context).colorScheme.debit,
                 ),
               ),
             ],
@@ -174,7 +167,7 @@ class _IncomeVsExpenseCard extends StatelessWidget {
                 '${net >= 0 ? '+' : ''}GH₵${net.toStringAsFixed(2)}',
                 style: TextStyle(
                   fontSize: 18, fontWeight: FontWeight.w700,
-                  color: net >= 0 ? AppColors.credit : AppColors.debit,
+                  color: net >= 0 ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.debit,
                 ),
               ),
             ],
@@ -248,7 +241,7 @@ class _SpendingPieChart extends StatelessWidget {
     final entries = spending.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 
     final colors = [
-      const Color(0xFFFF6B35), const Color(0xFF4E89AE), const Color(0xFF9B59B6),
+      AppColors.primary, const Color(0xFF147A97), const Color(0xFF6946B8),
       const Color(0xFFF39C12), const Color(0xFFE74C3C), const Color(0xFF1ABC9C),
       const Color(0xFF2ECC71), const Color(0xFF3498DB), const Color(0xFF95A5A6),
       const Color(0xFF34495E), const Color(0xFF27AE60), const Color(0xFF7F8C8D),
@@ -506,7 +499,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
     } else if (spent > targetMonthly) {
       tipTitle = 'Budget Exceeded';
       tipBody = 'You have already exceeded your recommended spending limit of GH₵${targetMonthly.toStringAsFixed(0)} for this month. Consider freezing non-essential expenses.';
-      tipColor = AppColors.debit;
+      tipColor = Theme.of(context).colorScheme.debit;
       tipIcon = Icons.warning_amber_rounded;
     } else if (spent / now.day > targetDaily * 1.1) {
       tipTitle = 'Watch your Pace';
@@ -516,7 +509,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
     } else {
       tipTitle = 'On Track!';
       tipBody = 'Outstanding financial discipline! You are well within your limits. Based on your recorded income and expenses, aim for GH₵${targetDailyRemaining.toStringAsFixed(0)} per day.';
-      tipColor = AppColors.credit;
+      tipColor = Theme.of(context).colorScheme.credit;
       tipIcon = Icons.check_circle_outline_rounded;
     }
 
@@ -559,7 +552,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
                     Text(
                       'Personalized Spending Allocations',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textSecondary,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -602,7 +595,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.calendar_today_rounded, color: AppColors.primary, size: 18),
+                  Icon(Icons.calendar_today_rounded, color: Theme.of(context).colorScheme.primary, size: 18),
                   const SizedBox(width: 10),
                   Expanded(
                     child: RichText(
@@ -612,7 +605,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
                           const TextSpan(text: 'Current Daily Budget Pace: '),
                           TextSpan(
                             text: 'GH₵${targetDailyRemaining.toStringAsFixed(2)}/day',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
                           ),
                           TextSpan(text: ' (for next $remainingDays days)'),
                         ],
@@ -683,7 +676,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
           color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : AppColors.border,
+            color: isDark ? Colors.white.withValues(alpha: 0.05) : Theme.of(context).colorScheme.outlineVariant,
             width: 1,
           ),
           boxShadow: isDark ? null : [
@@ -699,17 +692,17 @@ class _FinanceAdvisorCard extends StatelessWidget {
             Text(
               title,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: AppColors.textSecondary,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               'GH₵${amount.toStringAsFixed(0)}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: AppColors.primary,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(height: 4),
@@ -717,7 +710,7 @@ class _FinanceAdvisorCard extends StatelessWidget {
               subtitle,
               style: TextStyle(
                 fontSize: 9,
-                color: AppColors.textSecondary.withValues(alpha: 0.7),
+                color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
               ),
             ),
           ],

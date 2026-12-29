@@ -32,7 +32,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               title: Text('Transactions'),
               actions: [
-                IconButton(
+                IconButton.filledTonal(
+                  tooltip: 'Filter by category',
                   icon: const Icon(Icons.filter_list_rounded),
                   onPressed: () => _showFilterSheet(context, provider),
                 ),
@@ -78,14 +79,14 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                       label: 'Expenses',
                       isSelected: _typeFilter == TransactionType.debit,
                       onTap: () => setState(() => _typeFilter = TransactionType.debit),
-                      color: AppColors.debit,
+                      color: Theme.of(context).colorScheme.debit,
                     ),
                     const SizedBox(width: 8),
                     _FilterChip(
                       label: 'Income',
                       isSelected: _typeFilter == TransactionType.credit,
                       onTap: () => setState(() => _typeFilter = TransactionType.credit),
-                      color: AppColors.credit,
+                      color: Theme.of(context).colorScheme.credit,
                     ),
                   ],
                 ),
@@ -204,16 +205,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   }
 
   void _showFilterSheet(BuildContext context, AppProvider provider) {
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -232,7 +227,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     child: Chip(
                       label: const Text('All'),
                       backgroundColor: _categoryFilter == null
-                          ? AppColors.primarySurface : null,
+                          ? Theme.of(context).colorScheme.primaryContainer : null,
                     ),
                   ),
                   ...provider.categories.map((c) => GestureDetector(
@@ -259,16 +254,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   void _showTransactionDetails(BuildContext context, Transaction t, AppProvider provider) {
     final cat = provider.getCategoryById(t.categoryId);
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -276,11 +265,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               Container(
                 width: 56, height: 56,
                 decoration: BoxDecoration(
-                  color: (cat?.colorValue ?? AppColors.primary).withValues(alpha: 0.15),
+                  color: (cat?.colorValue ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(cat?.iconData ?? Icons.circle,
-                  color: cat?.colorValue ?? AppColors.primary, size: 28),
+                  color: cat?.colorValue ?? Theme.of(context).colorScheme.primary, size: 28),
               ),
               const SizedBox(height: 12),
               Text(t.merchant, style: Theme.of(ctx).textTheme.headlineSmall),
@@ -289,7 +278,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                 '${t.isCredit ? '+' : '-'} GH₵${t.amount.toStringAsFixed(2)}',
                 style: TextStyle(
                   fontSize: 28, fontWeight: FontWeight.w700,
-                  color: t.isCredit ? AppColors.credit : AppColors.debit,
+                  color: t.isCredit ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.debit,
                 ),
               ),
               const SizedBox(height: 16),
@@ -323,27 +312,18 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? AppColors.primary;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? c.withValues(alpha: 0.15) : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected ? c : AppColors.border,
-          ),
-        ),
-        child: Text(label,
-          style: TextStyle(
-            color: isSelected ? c : AppColors.textSecondary,
-            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-            fontSize: 13,
-          ),
-        ),
-      ),
+    final colors = Theme.of(context).colorScheme;
+    final tint = color ?? colors.primary;
+    return ChoiceChip(
+      selected: isSelected,
+      onSelected: (_) => onTap(),
+      label: Text(label),
+      labelStyle: TextStyle(color: isSelected ? tint : colors.onSurfaceVariant),
+      checkmarkColor: tint,
+      selectedColor: tint.withValues(alpha: .13),
+      backgroundColor: colors.surfaceContainer,
+      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(isSelected ? 24 : 12)),
     );
   }
 }

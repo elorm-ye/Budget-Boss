@@ -90,7 +90,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing: Switch.adaptive(
                   value: isDark,
                   onChanged: (_) => provider.toggleDarkMode(),
-                  activeTrackColor: AppColors.primary,
                 ),
               ),
             ),
@@ -137,7 +136,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       );
                     }
                   },
-                  activeTrackColor: AppColors.primary,
                 ),
               ),
             ),
@@ -215,7 +213,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     final ok = await provider.toggleNotifications();
                     if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notifications unavailable or permission denied.')));
                   },
-                  activeTrackColor: AppColors.primary,
                 ),
               ),
             ),
@@ -230,7 +227,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     final ok = await provider.toggleDailySummary();
                     if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enable notifications to use daily reminders.')));
                   },
-                  activeTrackColor: AppColors.primary,
                 ),
               ),
             ),
@@ -376,15 +372,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showExportSheet(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -397,7 +387,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: AppColors.success.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
+                  shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.table_chart, color: AppColors.success),
               ),
@@ -420,7 +410,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: AppColors.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
+                  shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.picture_as_pdf, color: AppColors.danger),
               ),
@@ -446,17 +436,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showCategoriesSheet(BuildContext context, AppProvider provider) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
+      scrollable: false,
       builder: (ctx) => Container(
         height: MediaQuery.of(ctx).size.height * 0.7,
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurface : AppColors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -474,7 +458,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       width: 40, height: 40,
                       decoration: BoxDecoration(
                         color: cat.colorValue.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                        shape: BoxShape.circle,
                       ),
                       child: Icon(cat.iconData, color: cat.colorValue, size: 20),
                     ),
@@ -517,7 +501,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const Text('Budget Boss'),
           ],
         ),
-        content: const Column(
+        content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -533,7 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(fontWeight: FontWeight.w600)),
             SizedBox(height: 4),
             Text('All data stays on your device.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
         ),
         actions: [
@@ -561,15 +545,16 @@ class _SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return ListTile(
+      tileColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       leading: Container(
         width: 40, height: 40,
         decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: isDark ? 0.15 : 0.08),
-          borderRadius: BorderRadius.circular(10),
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          shape: BoxShape.circle,
         ),
-        child: Icon(icon, color: AppColors.primary, size: 20),
+        child: Icon(icon, color: Theme.of(context).colorScheme.onSecondaryContainer, size: 22),
       ),
       title: Text(title, style: Theme.of(context).textTheme.titleMedium),
       subtitle: Text(subtitle, style: Theme.of(context).textTheme.bodySmall),

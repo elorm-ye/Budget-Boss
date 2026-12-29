@@ -21,7 +21,8 @@ class BudgetsScreen extends StatelessWidget {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               title: const Text('Budgets'),
               actions: [
-                IconButton(
+                IconButton.filledTonal(
+                  tooltip: 'Create budget',
                   icon: const Icon(Icons.add_rounded),
                   onPressed: () => _showCreateBudgetSheet(context, provider),
                 ),
@@ -40,6 +41,7 @@ class BudgetsScreen extends StatelessWidget {
 
             if (provider.budgets.isEmpty)
               SliverFillRemaining(
+                hasScrollBody: false,
                 child: EmptyState(
                   icon: Icons.account_balance_wallet_rounded,
                   title: 'No budgets set',
@@ -79,20 +81,11 @@ class BudgetsScreen extends StatelessWidget {
     String? selectedCategory;
     BudgetPeriod selectedPeriod = BudgetPeriod.monthly;
 
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          return Container(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Padding(
+          return Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -150,18 +143,18 @@ class BudgetsScreen extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
                               color: selectedPeriod == BudgetPeriod.weekly
-                                  ? AppColors.primary.withValues(alpha: 0.1) : Colors.transparent,
+                                  ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1) : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selectedPeriod == BudgetPeriod.weekly
-                                    ? AppColors.primary : AppColors.border,
+                                    ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outlineVariant,
                               ),
                             ),
                             child: Center(
                               child: Text('Weekly',
                                 style: TextStyle(
                                   color: selectedPeriod == BudgetPeriod.weekly
-                                      ? AppColors.primary : AppColors.textSecondary,
+                                      ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -177,18 +170,18 @@ class BudgetsScreen extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
                               color: selectedPeriod == BudgetPeriod.monthly
-                                  ? AppColors.primary.withValues(alpha: 0.1) : Colors.transparent,
+                                  ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.1) : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selectedPeriod == BudgetPeriod.monthly
-                                    ? AppColors.primary : AppColors.border,
+                                    ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outlineVariant,
                               ),
                             ),
                             child: Center(
                               child: Text('Monthly',
                                 style: TextStyle(
                                   color: selectedPeriod == BudgetPeriod.monthly
-                                      ? AppColors.primary : AppColors.textSecondary,
+                                      ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -239,7 +232,6 @@ class BudgetsScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                 ],
               ),
-            ),
           );
         },
       ),
@@ -248,16 +240,10 @@ class BudgetsScreen extends StatelessWidget {
 
   void _showBudgetDetails(BuildContext context, Budget budget, AppProvider provider) {
     final cat = provider.getCategoryById(budget.categoryId);
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return Container(
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -265,11 +251,11 @@ class BudgetsScreen extends StatelessWidget {
               Container(
                 width: 56, height: 56,
                 decoration: BoxDecoration(
-                  color: (cat?.colorValue ?? AppColors.primary).withValues(alpha: 0.15),
+                  color: (cat?.colorValue ?? Theme.of(context).colorScheme.primary).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(cat?.iconData ?? Icons.circle,
-                  color: cat?.colorValue ?? AppColors.primary, size: 28),
+                  color: cat?.colorValue ?? Theme.of(context).colorScheme.primary, size: 28),
               ),
               const SizedBox(height: 12),
               Text(cat?.name ?? 'Budget', style: Theme.of(ctx).textTheme.headlineSmall),
@@ -298,7 +284,7 @@ class BudgetsScreen extends StatelessWidget {
               Text('Remaining: GH₵${budget.remaining.toStringAsFixed(2)}',
                 style: TextStyle(
                   fontSize: 18, fontWeight: FontWeight.w700,
-                  color: budget.remaining >= 0 ? AppColors.credit : AppColors.debit,
+                  color: budget.remaining >= 0 ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.debit,
                 ),
               ),
               const SizedBox(height: 8),
@@ -349,19 +335,19 @@ class _MonthlySummaryCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Monthly Overview', style: Theme.of(context).textTheme.titleLarge),
+              Flexible(child: Text('Monthly Overview', style: Theme.of(context).textTheme.titleLarge)),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: percent >= 1.0
                       ? AppColors.danger.withValues(alpha: 0.1)
-                      : AppColors.primarySurface,
+                      : Theme.of(context).colorScheme.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   '${(percent * 100).toInt()}%',
                   style: TextStyle(
-                    color: percent >= 1.0 ? AppColors.danger : AppColors.primary,
+                    color: percent >= 1.0 ? AppColors.danger : Theme.of(context).colorScheme.onPrimaryContainer,
                     fontWeight: FontWeight.w700,
                     fontSize: 13,
                   ),
@@ -370,7 +356,7 @@ class _MonthlySummaryCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          BudgetProgressBar(percent: percent, height: 10),
+          BudgetProgressBar(percent: percent, height: 14),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -460,7 +446,7 @@ class _BudgetCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: budget.isExceeded ? AppColors.danger : AppColors.textSecondary,
+                  color: budget.isExceeded ? AppColors.danger : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
               Text('${(budget.percentUsed * 100).toInt()}%',

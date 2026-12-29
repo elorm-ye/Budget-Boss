@@ -77,6 +77,12 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  fonts:
+    - family: Cedi
+      fonts:
+        - asset: assets/fonts/Cedi-Regular.ttf
+        - asset: assets/fonts/Cedi-Bold.ttf
+          weight: 700
 
   assets:
     - assets/images/

@@ -29,21 +29,18 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Colors.transparent,
-    statusBarIconBrightness: Brightness.dark,
-    systemNavigationBarColor: Colors.transparent,
-    systemNavigationBarIconBrightness: Brightness.dark,
-  ));
-
-  runApp(const BudgetBossApp());
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  runApp(BudgetBossApp(seed: await AppTheme.systemAccent()));
 }
 
 class BudgetBossApp extends StatelessWidget {
-  const BudgetBossApp({super.key});
+  const BudgetBossApp({super.key, this.seed = AppColors.primary});
+  final Color seed;
 
   @override
   Widget build(BuildContext context) {
+    final light = AppTheme.build(Brightness.light, seed);
+    final dark = AppTheme.build(Brightness.dark, seed);
     return ChangeNotifierProvider(
       create: (_) => AppProvider()..initialize(),
       child: Consumer<AppProvider>(
@@ -51,8 +48,12 @@ class BudgetBossApp extends StatelessWidget {
           return MaterialApp(
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
+            theme: light,
+            darkTheme: dark,
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.overlays(Theme.of(context).brightness),
+              child: child!,
+            ),
             themeMode: provider.isDarkMode ? ThemeMode.dark : ThemeMode.light,
             home: const AppEntry(),
           );

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/security_service.dart';
@@ -182,7 +183,9 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.overlays(Brightness.dark),
+      child: Scaffold(
       body: Container(
         decoration: BoxDecoration(
           gradient: isDark ? AppColors.darkCardGradient : AppColors.heroGradient,
@@ -225,7 +228,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                 _subtitle,
                 style: TextStyle(
                   color: _isError
-                      ? AppColors.danger
+                      ? const Color(0xFFFFDAD6)
                       : Colors.white.withValues(alpha: 0.7),
                   fontSize: 14,
                 ),
@@ -244,10 +247,10 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                         return AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
                           margin: const EdgeInsets.symmetric(horizontal: 12),
-                          width: 16,
+                          width: filled ? 26 : 16,
                           height: 16,
                           decoration: BoxDecoration(
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.circular(10),
                             color: filled
                                 ? Colors.white
                                 : Colors.white.withValues(alpha: 0.3),
@@ -285,7 +288,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
           )),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildRow(List<String> keys) {
@@ -310,44 +313,25 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildKey(String label) {
-    return GestureDetector(
-      onTap: () => _onKeyPress(label),
-      child: Container(
-        width: 68,
-        height: 68,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 28,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ),
+    return FilledButton(
+      onPressed: () => _onKeyPress(label),
+      style: FilledButton.styleFrom(
+        backgroundColor: Colors.white.withValues(alpha: .16),
+        foregroundColor: Colors.white,
+        fixedSize: const Size.square(68), padding: EdgeInsets.zero,
+      ).copyWith(shape: WidgetStateProperty.resolveWith((states) =>
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(states.contains(WidgetState.pressed) ? 16 : 34)))),
+      child: Text(label, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w600)),
     );
   }
 
   Widget _buildIconButton(IconData icon, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 68,
-        height: 68,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.05),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          icon,
-          color: Colors.white,
-          size: 26,
-        ),
+    return IconButton(
+      tooltip: icon == Icons.fingerprint_rounded ? 'Unlock with biometrics' : 'Backspace',
+      onPressed: onTap, icon: Icon(icon, size: 26),
+      style: IconButton.styleFrom(
+        fixedSize: const Size.square(68), foregroundColor: Colors.white,
+        backgroundColor: Colors.white.withValues(alpha: .08),
       ),
     );
   }

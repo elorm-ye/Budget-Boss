@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 
-/// Glassmorphic card with frosted glass effect
+/// Shared tonal surface for financial summaries.
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -15,43 +15,70 @@ class GlassCard extends StatelessWidget {
     required this.child,
     this.padding,
     this.margin,
-    this.borderRadius = 20,
+    this.borderRadius = 26,
     this.gradient,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: margin ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(borderRadius),
-          gradient: gradient ?? (isDark ? AppColors.darkCardGradient : null),
-          color: isDark ? null : AppColors.surface,
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder.withValues(alpha: 0.5) : AppColors.border,
-          ),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+    return Padding(
+      padding:
+          margin ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(borderRadius),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(gradient: gradient),
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: padding ?? const EdgeInsets.all(18),
+              child: child,
             ),
-          ],
-        ),
-        child: Padding(
-          padding: padding ?? const EdgeInsets.all(16),
-          child: child,
+          ),
         ),
       ),
     );
   }
 }
 
-/// Hero balance card with gradient background
+/// Woven diamonds in Budget Boss blue and white.
+class _Weave extends CustomPainter {
+  const _Weave();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5;
+    for (var column = 0; column < 3; column++) {
+      final center = Offset(
+        size.width - 12 - column * 44,
+        18 + (column.isOdd ? 28 : 0),
+      );
+      for (final radius in [36.0, 25.0, 14.0]) {
+        paint.color = column == 1 && radius == 14
+            ? const Color(0xFFFFFFFF)
+            : const Color(0x506DC5FF);
+        canvas.drawPath(
+          Path()
+            ..moveTo(center.dx, center.dy - radius)
+            ..relativeLineTo(radius, radius)
+            ..relativeLineTo(-radius, radius)
+            ..relativeLineTo(-radius, -radius)
+            ..close(),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Weave oldDelegate) => false;
+}
+
 class BalanceCard extends StatelessWidget {
   final double? balance;
   final double spending;
@@ -71,63 +98,83 @@ class BalanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(24),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(32),
         gradient: AppColors.heroGradient,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            balanceTitle,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.8),
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            balance != null ? 'GH₵ ${balance!.toStringAsFixed(2)}' : '---',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-            ),
-          ),
-          if (balanceNote != null) ...[
-            const SizedBox(height: 6),
-            Text(balanceNote!, style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12)),
-          ],
-          const SizedBox(height: 20),
-          Row(
+      child: CustomPaint(
+        painter: const _Weave(),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _StatChip(
-                label: 'Income',
-                value: income,
-                icon: Icons.arrow_downward_rounded,
-                color: const Color(0xFF7DFFB3),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 80),
+                      child: Text(
+                        balanceTitle,
+                        style: const TextStyle(
+                          color: Color(0xFFE6F1FF),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        balance != null
+                            ? 'GH₵ ${balance!.toStringAsFixed(2)}'
+                            : '---',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -1,
+                        ),
+                      ),
+                    ),
+                    if (balanceNote != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        balanceNote!,
+                        style: const TextStyle(
+                          color: Color(0xFFE2EFFF),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(width: 16),
-              _StatChip(
-                label: 'Spending',
-                value: spending,
-                icon: Icons.arrow_upward_rounded,
-                color: const Color(0xFFFF8A8A),
+              Row(
+                children: [
+                  _StatChip(
+                    label: 'Income',
+                    value: income,
+                    icon: Icons.south_west_rounded,
+                    color: const Color(0xFFFFFFFF),
+                  ),
+                  const SizedBox(width: 4),
+                  _StatChip(
+                    label: 'Spending',
+                    value: spending,
+                    icon: Icons.north_east_rounded,
+                    color: const Color(0xFFCBDEFF),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -148,44 +195,42 @@ class _StatChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const outer = Radius.circular(22);
+    const inner = Radius.circular(7);
+    const ink = Color(0xFF082D71);
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(12),
+          color: color,
+          borderRadius: icon == Icons.south_west_rounded
+              ? const BorderRadius.horizontal(left: outer, right: inner)
+              : const BorderRadius.horizontal(left: inner, right: outer),
         ),
-        child: Row(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, color: color, size: 16),
+            Row(
+              children: [
+                Icon(icon, size: 16, color: ink),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(color: ink, fontSize: 12),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.7),
-                      fontSize: 11,
-                    ),
-                  ),
-                  Text(
-                    'GH₵${value.toStringAsFixed(0)}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'GH₵${value.toStringAsFixed(0)}',
+                style: const TextStyle(
+                  color: ink,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -218,35 +263,21 @@ class BudgetProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurfaceVariant : AppColors.surfaceVariant,
-        borderRadius: BorderRadius.circular(height / 2),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return Stack(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 600),
-                curve: Curves.easeOutCubic,
-                width: constraints.maxWidth * percent.clamp(0.0, 1.0),
-                decoration: BoxDecoration(
-                  color: _barColor,
-                  borderRadius: BorderRadius.circular(height / 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: _barColor.withValues(alpha: 0.4),
-                      blurRadius: 4,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
+    final target = percent.clamp(0.0, 1.0);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: target),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 650),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, _) => LinearProgressIndicator(
+        value: value,
+        minHeight: height,
+        borderRadius: BorderRadius.circular(height),
+        color: _barColor,
+        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+        trackGap: 4,
+        stopIndicatorRadius: 2,
       ),
     );
   }
@@ -276,46 +307,67 @@ class TransactionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            Container(
-              width: 44, height: 44,
-              decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: isDark ? 0.2 : 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: iconColor, size: 22),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                    overflow: TextOverflow.ellipsis,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      child: Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: iconColor.withValues(alpha: isDark ? 0.2 : 0.1),
+                    shape: BoxShape.circle,
                   ),
-                  const SizedBox(height: 2),
-                  Text(subtitle,
-                    style: Theme.of(context).textTheme.bodySmall,
+                  child: Icon(icon, color: iconColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleMedium,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width * .38,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${isCredit ? '+' : '-'} GH₵${amount.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        color: isCredit
+                            ? Theme.of(context).colorScheme.credit
+                            : Theme.of(context).colorScheme.debit,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Text(
-              '${isCredit ? '+' : '-'} GH₵${amount.toStringAsFixed(2)}',
-              style: TextStyle(
-                color: isCredit ? AppColors.credit : AppColors.debit,
-                fontWeight: FontWeight.w600,
-                fontSize: 15,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -342,13 +394,16 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: Theme.of(context).textTheme.headlineSmall),
+          Flexible(
+            child: Text(
+              title,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
           if (actionText != null)
             TextButton(
               onPressed: onAction,
-              child: Text(actionText!,
-                style: TextStyle(color: AppColors.primary, fontSize: 13),
-              ),
+              child: Text(actionText!, style: const TextStyle(fontSize: 13)),
             ),
         ],
       ),
@@ -384,18 +439,29 @@ class EmptyState extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: AppColors.primarySurface,
-                shape: BoxShape.circle,
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: const BorderRadius.all(Radius.elliptical(38, 28)),
               ),
-              child: Icon(icon, size: 48, color: AppColors.primary),
+              child: Icon(
+                icon,
+                size: 48,
+                color: Theme.of(context).colorScheme.onSecondaryContainer,
+              ),
             ),
             const SizedBox(height: 16),
-            Text(title, style: Theme.of(context).textTheme.headlineSmall,
-              textAlign: TextAlign.center),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 8),
-            Text(subtitle, style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: AppColors.textSecondary),
-              textAlign: TextAlign.center),
+            Text(
+              subtitle,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
             if (actionLabel != null) ...[
               const SizedBox(height: 20),
               ElevatedButton(onPressed: onAction, child: Text(actionLabel!)),
@@ -406,3 +472,28 @@ class EmptyState extends StatelessWidget {
     );
   }
 }
+
+/// Let forms and details scroll above the IME. Lists with their own viewport
+/// keep their bounded height.
+Future<void> showBossSheet({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool scrollable = true,
+}) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  clipBehavior: Clip.antiAlias,
+  builder: (context) {
+    final content = builder(context);
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: scrollable ? SingleChildScrollView(child: content) : content,
+      ),
+    );
+  },
+);

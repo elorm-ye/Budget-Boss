@@ -39,7 +39,8 @@ class GoalsScreen extends StatelessWidget {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               title: const Text('Savings Goals'),
               actions: [
-                IconButton(
+                IconButton.filledTonal(
+                  tooltip: 'Create goal',
                   icon: const Icon(Icons.add_rounded),
                   onPressed: () => _showCreateGoalSheet(context, provider),
                 ),
@@ -90,20 +91,11 @@ class GoalsScreen extends StatelessWidget {
     String selectedIcon = 'target';
     DateTime? deadline;
 
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          return Container(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Padding(
+          return Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -133,11 +125,11 @@ class GoalsScreen extends StatelessWidget {
                         width: 44, height: 44,
                         decoration: BoxDecoration(
                           color: selectedIcon == entry.key
-                              ? AppColors.primary.withValues(alpha: 0.15) : null,
+                              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15) : null,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: selectedIcon == entry.key
-                                ? AppColors.primary : AppColors.border,
+                                ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outlineVariant,
                           ),
                         ),
                         child: Center(
@@ -145,8 +137,8 @@ class GoalsScreen extends StatelessWidget {
                             entry.value,
                             size: 22,
                             color: selectedIcon == entry.key
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                                ? Theme.of(context).colorScheme.primary
+                                : Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -222,7 +214,6 @@ class GoalsScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                 ],
               ),
-            ),
           );
         },
       ),
@@ -232,19 +223,10 @@ class GoalsScreen extends StatelessWidget {
   void _showContributeSheet(BuildContext context, AppProvider provider, SavingsGoal goal) {
     final amountController = TextEditingController();
 
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return Container(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkSurface : AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Padding(
+        return Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -291,7 +273,6 @@ class GoalsScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ],
             ),
-          ),
         );
       },
     );
@@ -312,26 +293,19 @@ class _TotalSavingsCard extends StatelessWidget {
       margin: const EdgeInsets.all(16),
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: AppColors.goldGradient,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.secondary.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(32),
+        color: const Color(0xFFD5E6FF),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.savings_rounded, color: Colors.white, size: 28),
+              const Icon(Icons.savings_rounded, color: Color(0xFF0B3075), size: 28),
               const SizedBox(width: 10),
               Text('Total Savings',
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.9),
+                  color: const Color(0xFF0B3075).withValues(alpha: 0.9),
                   fontSize: 16, fontWeight: FontWeight.w600,
                 ),
               ),
@@ -341,13 +315,13 @@ class _TotalSavingsCard extends StatelessWidget {
           Text(
             'GH₵ ${totalSaved.toStringAsFixed(2)}',
             style: const TextStyle(
-              color: Colors.white, fontSize: 32, fontWeight: FontWeight.w700,
+              color: Color(0xFF0B3075), fontSize: 32, fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             'of GH₵${totalTarget.toStringAsFixed(0)} target • $completed/${goals.length} completed',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13),
+            style: TextStyle(color: const Color(0xFF0B3075).withValues(alpha: 0.8), fontSize: 13),
           ),
         ],
       ),
@@ -387,7 +361,7 @@ class _GoalCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12,
                           color: (goal.daysRemaining ?? 0) < 7
-                              ? AppColors.warning : AppColors.textSecondary,
+                              ? AppColors.warning : Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                   ],
@@ -465,17 +439,17 @@ class _GoalCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: (isDark ? AppColors.darkSurfaceVariant : AppColors.surfaceVariant),
+                color: (isDark ? Theme.of(context).colorScheme.surfaceContainerHigh : Colors.white),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.lightbulb_outline_rounded, size: 14, color: AppColors.textSecondary),
+                  Icon(Icons.lightbulb_outline_rounded, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
                       'Save GH₵${goal.dailySavingsNeeded!.toStringAsFixed(2)}/day to reach your goal',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                      style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ),
                 ],

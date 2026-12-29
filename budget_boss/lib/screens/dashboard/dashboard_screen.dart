@@ -62,7 +62,7 @@ class DashboardScreen extends StatelessWidget {
               );
             }
           },
-          color: AppColors.primary,
+          color: Theme.of(context).colorScheme.primary,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
@@ -70,12 +70,13 @@ class DashboardScreen extends StatelessWidget {
             slivers: [
               SliverAppBar(
                 floating: true,
+                toolbarHeight: 76,
                 backgroundColor: Theme.of(context).scaffoldBackgroundColor,
                 title: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Budget Boss',
-                      style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      style: Theme.of(context).textTheme.displaySmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -85,7 +86,8 @@ class DashboardScreen extends StatelessWidget {
                   ],
                 ),
                 actions: [
-                  IconButton(
+                  IconButton.filledTonal(
+                    tooltip: provider.isDarkMode ? 'Light mode' : 'Dark mode',
                     icon: Icon(
                       provider.isDarkMode ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
                     ),
@@ -96,13 +98,7 @@ class DashboardScreen extends StatelessWidget {
                     tooltip: 'Settings',
                     onPressed: () {
                       Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => Scaffold(
-                          body: const SettingsScreen(),
-                          appBar: AppBar(
-                            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                            elevation: 0,
-                          ),
-                        )),
+                        MaterialPageRoute(builder: (_) => const Scaffold(body: SettingsScreen())),
                       );
                     },
                   ),
@@ -198,6 +194,7 @@ class _QuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -205,28 +202,28 @@ class _QuickActions extends StatelessWidget {
           _ActionButton(
             icon: Icons.add_rounded,
             label: 'Add',
-            color: AppColors.primary,
+            color: colors.primary, foreground: colors.onPrimary,
             onTap: () => _showAddTransactionSheet(context),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           _ActionButton(
             icon: Icons.pie_chart_rounded,
             label: 'Reports',
-            color: AppColors.info,
+            color: colors.secondaryContainer, foreground: colors.onSecondaryContainer,
             onTap: () => onSwitchTab?.call(4),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           _ActionButton(
             icon: Icons.savings_rounded,
             label: 'Goals',
-            color: AppColors.secondary,
+            color: const Color(0xFFD5E6FF), foreground: const Color(0xFF0D3975),
             onTap: () => onSwitchTab?.call(3),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           _ActionButton(
             icon: Icons.file_download_outlined,
             label: 'Export',
-            color: const Color(0xFF9B59B6),
+            color: colors.surfaceContainer, foreground: colors.primary,
             onTap: () => showExportSheet(context),
           ),
         ],
@@ -244,22 +241,11 @@ class _QuickActions extends StatelessWidget {
     final walletChoices = {WalletKey.unassigned, ...wallets.keys}.toList();
     WalletKey selectedWallet = provider.selectedWallet ?? WalletKey.unassigned;
 
-    showModalBottomSheet(
+    showBossSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          return Container(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.of(ctx).viewInsets.bottom,
-            ),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: SingleChildScrollView(
+          return Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -289,19 +275,19 @@ class _QuickActions extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
                               color: selectedType == TransactionType.debit
-                                  ? AppColors.debit.withValues(alpha: 0.1)
+                                  ? Theme.of(context).colorScheme.debit.withValues(alpha: 0.1)
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selectedType == TransactionType.debit
-                                    ? AppColors.debit : AppColors.border,
+                                    ? Theme.of(context).colorScheme.debit : Theme.of(context).colorScheme.outlineVariant,
                               ),
                             ),
                             child: Center(
                               child: Text('Expense',
                                 style: TextStyle(
                                   color: selectedType == TransactionType.debit
-                                      ? AppColors.debit : AppColors.textSecondary,
+                                      ? Theme.of(context).colorScheme.debit : Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -317,19 +303,19 @@ class _QuickActions extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
                               color: selectedType == TransactionType.credit
-                                  ? AppColors.credit.withValues(alpha: 0.1)
+                                  ? Theme.of(context).colorScheme.credit.withValues(alpha: 0.1)
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: selectedType == TransactionType.credit
-                                    ? AppColors.credit : AppColors.border,
+                                    ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.outlineVariant,
                               ),
                             ),
                             child: Center(
                               child: Text('Income',
                                 style: TextStyle(
                                   color: selectedType == TransactionType.credit
-                                      ? AppColors.credit : AppColors.textSecondary,
+                                      ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -412,7 +398,6 @@ class _QuickActions extends StatelessWidget {
                   const SizedBox(height: 12),
                 ],
               ),
-            ),
           );
         },
       ),
@@ -424,36 +409,32 @@ class _ActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
+  final Color foreground;
   final VoidCallback onTap;
 
   const _ActionButton({
     required this.icon, required this.label,
-    required this.color, required this.onTap,
+    required this.color, required this.foreground, required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: isDark ? 0.15 : 0.08),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: color.withValues(alpha: 0.2)),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, color: color, size: 24),
-              const SizedBox(height: 6),
-              Text(label,
-                style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
+      child: FilledButton(
+        onPressed: onTap,
+        style: FilledButton.styleFrom(
+          foregroundColor: foreground, backgroundColor: color,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 2),
+        ).copyWith(
+          shape: WidgetStateProperty.resolveWith((states) => RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(states.contains(WidgetState.pressed) ? 12 : 26),
+          )),
         ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 25),
+          const SizedBox(height: 5),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: const TextStyle(fontSize: 13))),
+        ]),
       ),
     );
   }
@@ -576,15 +557,9 @@ void showExportSheet(BuildContext context) {
   final wallet = provider.selectedWallet;
   final overview = provider.walletOverview;
   final walletLabel = wallet == null ? 'All Wallets' : overview.label(wallet);
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  showModalBottomSheet(
+  showBossSheet(
     context: context,
-    backgroundColor: Colors.transparent,
     builder: (ctx) => Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
