@@ -15,7 +15,7 @@ class NotificationService {
       tz.setLocalLocation(tz.getLocation('Africa/Accra'));
     } catch (_) {}
 
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings('ic_notification');
     const initSettings = InitializationSettings(android: androidSettings);
     await _notificationsPlugin.initialize(initSettings);
   }

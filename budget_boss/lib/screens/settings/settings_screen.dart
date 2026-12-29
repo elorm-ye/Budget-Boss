@@ -488,14 +488,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: BorderRadius.circular(12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.asset(
+                'assets/images/budget_boss_pig.png',
+                width: 40,
+                height: 40,
+                excludeFromSemantics: true,
               ),
-              child: const Icon(Icons.account_balance_wallet_rounded,
-                color: Colors.white, size: 24),
             ),
             const SizedBox(width: 12),
             const Text('Budget Boss'),
