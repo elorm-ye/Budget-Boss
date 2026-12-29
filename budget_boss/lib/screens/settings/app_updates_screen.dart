@@ -16,6 +16,7 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
   InstalledApp? _installed;
   bool _checking = true;
   bool _downloading = false;
+  bool _installing = false;
   String? _error;
   double _progress = 0;
   HttpClient? _client;
@@ -80,7 +81,8 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
 
   Future<void> _install(AppUpdate update) async {
     final file = _verifiedFile;
-    if (file == null) return;
+    if (file == null || _installing) return;
+    setState(() => _installing = true);
     try {
       if (!await _service.canInstall()) {
         if (!mounted) return;
@@ -101,6 +103,8 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
       await _service.install(file, update);
     } catch (_) {
       if (mounted) setState(() => _error = 'Android could not verify or open the update. Your existing app and records have not been removed.');
+    } finally {
+      if (mounted) setState(() => _installing = false);
     }
   }
 
@@ -139,14 +143,14 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
               ],
               if (compatible && !_downloading)
                 FilledButton(
-                  onPressed: _verifiedFile == null ? () => _download(update) : () => _install(update),
+                  onPressed: _installing ? null : (_verifiedFile == null ? () => _download(update) : () => _install(update)),
                   child: Text(_verifiedFile == null ? 'Download update' : 'Install update'),
                 ),
               if (compatible)
                 const Text('Android will ask you before installing. Your existing records stay on your device.'),
             ],
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: _downloading ? null : _check, child: const Text('Check again')),
+            OutlinedButton(onPressed: _downloading || _installing ? null : _check, child: const Text('Check again')),
           ],
         ],
       ),

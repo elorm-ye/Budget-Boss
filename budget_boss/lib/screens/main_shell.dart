@@ -17,13 +17,14 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
+class _MainShellState extends State<MainShell> with TickerProviderStateMixin, WidgetsBindingObserver {
   int _currentIndex = 0;
   late final List<Widget> _screens;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _screens = [
       DashboardScreen(
         onSwitchTab: (index) => setState(() => _currentIndex = index),
@@ -35,6 +36,19 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
     ];
     if (Platform.isAndroid) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdates());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && Platform.isAndroid) {
+      _checkForUpdates();
     }
   }
 
