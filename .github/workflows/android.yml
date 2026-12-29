@@ -14,6 +14,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      signed: ${{ steps.verify.outputs.signed }}
     defaults:
       run:
         working-directory: budget_boss
@@ -32,8 +34,26 @@ jobs:
       - name: Install SQLite test library
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter test
-      - name: Build development-signed release APK
+      - name: Build APK (permanent signer only for approved main)
+        env:
+          KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEYSTORE_BASE64 || '' }}
+          BUDGET_BOSS_STORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_STORE_PASSWORD || '' }}
+          BUDGET_BOSS_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
+          BUDGET_BOSS_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            if [[ -n "$KEYSTORE_B64" && -n "$BUDGET_BOSS_STORE_PASSWORD" && -n "$BUDGET_BOSS_KEY_ALIAS" && -n "$BUDGET_BOSS_KEY_PASSWORD" && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]; then
+              umask 077
+              export BUDGET_BOSS_KEYSTORE="$RUNNER_TEMP/budget-boss-release.jks"
+              trap 'rm -f "$BUDGET_BOSS_KEYSTORE"' EXIT
+              printf '%s' "$KEYSTORE_B64" | base64 --decode > "$BUDGET_BOSS_KEYSTORE"
+            else
+              echo "::warning::Permanent release signer not configured; this test APK will not be published."
+            fi
+          fi
+          unset KEYSTORE_B64
           flutter config --jdk-dir "$JAVA_HOME"
           if flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
             exit 0
@@ -47,6 +67,9 @@ jobs:
         working-directory: budget_boss/android
         run: ./gradlew :another_telephony:testDebugUnitTest
       - name: Verify APK and checksum
+        id: verify
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk dist/budget-boss.apk
@@ -57,6 +80,27 @@ jobs:
           printf '%s\n' "$version" > dist/version.txt
           cd dist
           sha256sum budget-boss.apk > budget-boss.apk.sha256
+          cert="$("$apksigner" verify --print-certs budget-boss.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          signed=false
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ && "$cert" == "$EXPECTED_CERT" ]]; then
+            aapt="$(dirname "$apksigner")/aapt"
+            badging="$("$aapt" dump badging budget-boss.apk)"
+            actual_code="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")"
+            actual_version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
+            [[ "$actual_code" == "$GITHUB_RUN_NUMBER" && "$actual_version" == "$version" ]]
+            python3 - "$version" "$cert" <<'PY'
+          import hashlib, json, os, pathlib, sys
+          apk = pathlib.Path("budget-boss.apk")
+          version, cert = sys.argv[1:]
+          digest = hashlib.file_digest(apk.open("rb"), "sha256").hexdigest()
+          pathlib.Path("update.json").write_text(json.dumps({
+              "schema": 1, "version": version, "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "size": apk.stat().st_size, "sha256": digest, "certificate": cert
+          }) + "\n")
+          PY
+            signed=true
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: budget-boss-android
@@ -86,8 +130,8 @@ jobs:
           disable-animations: true
           script: python3 budget_boss/tool/android_preview_smoke.py
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: preview
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    needs: [build, preview]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -108,16 +152,30 @@ jobs:
           version="$(cat dist/version.txt)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="android-$version-preview.$GITHUB_RUN_NUMBER"
-          latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')"
-          if [[ "$latest" == "android-$version-preview."* && "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
-            echo "This version already has a preview."
-            exit 0
-          fi
-          gh release view "$tag" >/dev/null 2>&1 && exit 0
+          # Publish only a verified permanent-signer APK and monotonic build.
           cd dist
           sha256sum --check budget-boss.apk.sha256
+          test -s update.json
+          latest="$(gh release view --json tagName --jq .tagName)"
+          if [[ "$latest" == "$tag" ]]; then exit 0; fi
+          if [[ "$latest" =~ -preview\.([0-9]+)$ ]]; then
+            (( GITHUB_RUN_NUMBER > BASH_REMATCH[1] ))
+          fi
+          # Once a signed update manifest exists, prevent signer drift.
+          if gh release view "$latest" --json assets --jq '.assets[].name' | grep -Fxq update.json; then
+            gh release download "$latest" --pattern update.json --output "$RUNNER_TEMP/previous-update.json"
+            python3 - "$RUNNER_TEMP/previous-update.json" <<'PY'
+          import json, sys
+          previous = json.load(open(sys.argv[1]))
+          current = json.load(open("update.json"))
+          assert current["certificate"] == previous["certificate"], "Signing key changed"
+          assert current["build"] > previous["build"], "Build number did not increase"
+          PY
+          fi
+          gh release view "$tag" >/dev/null 2>&1 && { echo "Release tag already exists; inspect before retrying."; exit 1; }
           printf '%s\n\n%s\n\n%s\n' \
-            "Early Android preview of Budget Boss. Download budget-boss.apk. Choose one SIM or all SIMs in Settings → SMS source, then re-import. The release passed Android emulator onboarding/navigation and synthetic SIM, parser, migration and budget tests. Physical dual-SIM hardware and carrier SMS formats still require device testing." \
-            "This is a development-signed build, not a production or Play Store release. Later differently signed builds may not upgrade in place. Uninstalling can erase local financial records; export records before removing an existing installation. Only grant SMS access to a build you trust." \
-            "Source commit: $GITHUB_SHA. The .sha256 file verifies the download." > notes.md
-          gh release create "$tag" budget-boss.apk budget-boss.apk.sha256 --target "$GITHUB_SHA" --title "Budget Boss $version • Android Preview ($GITHUB_RUN_NUMBER)" --notes-file notes.md --latest
+            "Budget Boss $version. Check for future versions from Settings → App updates. Updates are verified and require Android installation confirmation." \
+            "This APK uses the permanent release certificate. Earlier development-signed installs may not be compatible. Do not uninstall until you have safely preserved your data." \
+            "Source commit: $GITHUB_SHA. APK integrity and signing information are in update.json." > notes.md
+          gh release create "$tag" budget-boss.apk budget-boss.apk.sha256 update.json --target "$GITHUB_SHA" --title "Budget Boss $version • Android ($GITHUB_RUN_NUMBER)" --notes-file notes.md --draft
+          gh release edit "$tag" --draft=false --latest

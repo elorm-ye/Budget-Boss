@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import '../services/app_update_service.dart';
+import 'settings/app_updates_screen.dart';
 import '../core/theme/app_theme.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'transactions/transactions_screen.dart';
@@ -30,6 +33,30 @@ class _MainShellState extends State<MainShell> with TickerProviderStateMixin {
       const GoalsScreen(),
       const AnalyticsScreen(),
     ];
+    if (Platform.isAndroid) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdates());
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    try {
+      final check = await AppUpdateService.instance.automaticCheck();
+      final update = check?.available;
+      if (!mounted || update == null || ModalRoute.of(context)?.isCurrent != true) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Budget Boss v${update.version} is available'),
+        action: SnackBarAction(
+          label: 'View',
+          onPressed: () {
+            if (mounted) Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AppUpdatesScreen()),
+            );
+          },
+        ),
+      ));
+    } catch (_) {
+      // An offline or failed check must never block app startup.
+    }
   }
 
   @override
