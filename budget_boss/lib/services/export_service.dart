@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:uuid/uuid.dart';
 import 'package:csv/csv.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'statement_pdf.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
@@ -18,6 +19,7 @@ class ExportService {
   static final ExportService instance = ExportService._();
 
   final DatabaseService _db = DatabaseService();
+  bool _pdfInProgress = false;
 
   static final _dangerous = RegExp(
     r'^[\s\x00-\x1f\u200b-\u200f\ufeff]*[=+@\-＝＋＠－]|^[\t\r\n]',
@@ -63,7 +65,7 @@ class ExportService {
     );
     try {
       await file.writeAsBytes(data, flush: true);
-      await Share.shareXFiles([XFile(file.path)], text: 'Budget Boss export');
+      await Share.shareXFiles([XFile(file.path, mimeType: extension == 'pdf' ? 'application/pdf' : 'text/csv')], text: 'Budget Boss export');
     } finally {
       // Android share_plus copies into cache/share_plus before starting the chooser.
       // The receiver may still need that copy when the chooser returns.
@@ -126,82 +128,32 @@ class ExportService {
     WalletKey? wallet,
     Iterable<SmsSimOption> activeSims = const [],
   }) async {
-    final records = await _db.getTransactions();
-    final overview = WalletOverview(records, activeSims: activeSims);
-    final List<Transaction> transactions = overview.recordsFor(wallet);
-    final categories = await _db.getCategories();
-    final categoryMap = {for (final c in categories) c.id: c.name};
-
-    final pdf = pw.Document();
-
-    final dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
-
-    // Add transaction list pages
-    pdf.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
-        build: (context) => [
-          pw.Header(
-            level: 0,
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  'Budget Boss Financial Statement',
-                  style: pw.TextStyle(
-                    fontSize: 20,
-                    fontWeight: pw.FontWeight.bold,
-                  ),
-                ),
-                pw.Text(
-                  DateFormat('dd/MM/yyyy').format(DateTime.now()),
-                  style: const pw.TextStyle(fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-            'Wallet: ${wallet == null ? 'All Wallets' : overview.label(wallet).replaceAll('•', '-')}',
-          ),
-          pw.Text(
-            'Total Transactions: ${transactions.length}',
-            style: const pw.TextStyle(fontSize: 12),
-          ),
-          pw.SizedBox(height: 16),
-          pw.TableHelper.fromTextArray(
-            headers: [
-              'Date',
-              'Merchant',
-              'Amount',
-              'Type',
-              'Category',
-              'Wallet',
-            ],
-            data: transactions
-                .map(
-                  (t) => [
-                    dateFormat.format(t.date),
-                    t.merchant,
-                    'GHS ${t.amount.toStringAsFixed(2)}',
-                    t.type.name.toUpperCase(),
-                    categoryMap[t.categoryId] ?? t.categoryId,
-                    WalletKey.forTransaction(
-                      t,
-                    ).label(const []).replaceAll('•', '-'),
-                  ],
-                )
-                .toList(),
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-            cellAlignment: pw.Alignment.centerLeft,
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey300),
-            cellHeight: 24,
-          ),
-        ],
-      ),
-    );
-
-    await _share(await pdf.save(), 'pdf');
+    if (_pdfInProgress) throw StateError('PDF export already in progress');
+    _pdfInProgress = true;
+    try {
+      final records = await _db.getTransactions();
+      final overview = WalletOverview(records, activeSims: activeSims);
+      final transactions = overview.recordsFor(wallet);
+      final categories = await _db.getCategories();
+      final categoryMap = {for (final c in categories) c.id: c.name};
+      final dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
+      final input = StatementPdfInput(
+        generatedDate: DateFormat('dd/MM/yyyy').format(DateTime.now()),
+        walletLabel: wallet == null ? 'All Wallets' : overview.label(wallet),
+        transactions: [for (final t in transactions) [
+          dateFormat.format(t.date), t.merchant, 'GHS ${t.amount.toStringAsFixed(2)}',
+          t.type.name.toUpperCase(), categoryMap[t.categoryId] ?? t.categoryId,
+          WalletKey.forTransaction(t).label(overview.sims),
+        ]],
+        regularFont: await rootBundle.load('assets/fonts/Statement-Regular.ttf'),
+        boldFont: await rootBundle.load('assets/fonts/Outfit-Bold.ttf'),
+      );
+      // PDF layout and encoding are CPU-heavy; Android's UI isolate must
+      // stay responsive. The worker uses only snapshots and bundled fonts.
+      final data = await compute(buildStatementPdf, input);
+      await _share(data, 'pdf');
+    } finally {
+      _pdfInProgress = false;
+    }
   }
 }

@@ -314,5 +314,48 @@ else:
 find("App updates")
 find("Installed: v")
 find(["No verified in-app update", "latest verified version", "is available", "Could not check for updates"], seconds=90)
+# Export through the real dashboard UI and native Android chooser. Only this
+# disposable emulator is rooted so we can inspect the exact shared PDF bytes;
+# the released app never obtains root or exposes a test data endpoint.
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+find("Settings")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+find("Reported wallet balances")
+click("Export")
+find("Export Data")
+find("Export as PDF", tap=True)
+find("Enter PIN to Unlock")
+enter_pin(pin)
+end = time.monotonic() + 60
+while time.monotonic() < end:
+    activity = adb("shell", "dumpsys", "activity", "activities")
+    if re.search(r"(?:mResumedActivity|topResumedActivity).*?(?:ChooserActivity|ResolverActivity)", activity, re.I):
+        break
+    time.sleep(1)
+else:
+    raise RuntimeError("Export did not open the Android share chooser")
+adb("root")
+adb("wait-for-device")
+files = adb("shell", "find", f"/data/user/0/{PACKAGE}/cache/share_plus", "-type", "f", "-name", "*.pdf").splitlines()
+assert len(files) == 1, "Expected one uniquely named shared PDF"
+pdf_bytes = subprocess.check_output(["adb", "exec-out", "cat", files[0].strip()])
+assert pdf_bytes.startswith(b"%PDF-") and b"%%EOF" in pdf_bytes[-128:], "Shared file is not a complete PDF"
+report = Path("dist/verified-export.pdf")
+try:
+    report.write_bytes(pdf_bytes)
+    extracted = subprocess.check_output(["pdftotext", "-layout", str(report), "-"], text=True)
+    assert MERCHANT in extracted and "GHS " + AMOUNT in extracted, "PDF lost the fixture transaction"
+    assert "Total Transactions: 1" in extracted and "All Wallets" in extracted
+finally:
+    report.unlink(missing_ok=True)
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+# Android's privacy lock may activate after the chooser; unlock if needed.
+try:
+    find("Enter PIN to Unlock", seconds=3)
+    enter_pin(pin)
+except RuntimeError:
+    pass
+find("Reported wallet balances")
+print("BUDGET_BOSS_PDF_EXPORT_NATIVE_CHOOSER_OK", flush=True)
 assert adb("shell", "pidof", PACKAGE).strip()
 print("BUDGET_BOSS_ANDROID_SMOKE_OK")

@@ -47,7 +47,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Install SQLite test library
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev tcl libssl-dev
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev tcl libssl-dev poppler-utils
       - run: flutter test
       - name: Exercise encrypted migration with pinned SQLCipher
         run: |
@@ -239,6 +239,8 @@ jobs:
               assert hashlib.file_digest(file, "sha256").hexdigest() == previous["sha256"]
           print("Verified previous signed APK download and metadata")
           PY
+      - name: Install PDF validation tool
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

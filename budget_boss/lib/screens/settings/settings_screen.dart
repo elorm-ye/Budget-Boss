@@ -483,7 +483,16 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 Navigator.pop(ctx);
                 try {
                   if (!await confirmSensitiveAction(context) || !context.mounted) return;
-                  await ExportService.instance.exportToPdf();
+                  final messenger = ScaffoldMessenger.of(context);
+                  final progress = messenger.showSnackBar(const SnackBar(
+                    content: Text('Preparing PDF statement…'),
+                    duration: Duration(seconds: 30),
+                  ));
+                  try {
+                    await ExportService.instance.exportToPdf();
+                  } finally {
+                    progress.close();
+                  }
                 } catch (e) {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
