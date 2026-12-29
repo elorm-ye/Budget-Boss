@@ -42,10 +42,10 @@ class DashboardScreen extends StatelessWidget {
         final receipt = selected == null ? null : overview.latestReportedBalance(selected);
         final balance = selected == null ? overview.combinedReportedBalance : receipt?.balance;
         final balanceNote = selected == null
-            ? '${overview.reportedCount} of ${overview.identified.length} identified wallets reported • legacy and cash excluded'
+            ? overview.balanceSummary
             : receipt == null
                 ? 'No reported balance for this wallet'
-                : '${DateFormat("dd MMM, HH:mm").format(receipt.date.toLocal())} • SMS snapshot${selected.isIdentified ? "" : " • SIM not identified"}';
+                : '${DateFormat("dd MMM, HH:mm").format(receipt.date.toLocal())} • SMS snapshot${overview.hasVerifiedCurrentBalance(selected) ? "" : " • SIM not verified"}';
         return RefreshIndicator(
           onRefresh: () async {
             try {
@@ -165,7 +165,7 @@ class DashboardScreen extends StatelessWidget {
                       final cat = provider.getCategoryById(t.categoryId);
                       return TransactionTile(
                         title: t.merchant,
-                        subtitle: '${DateFormat('dd MMM, hh:mm a').format(t.date)} • ${WalletKey.forTransaction(t).label(overview.sims)}',
+                        subtitle: '${DateFormat('dd MMM, hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}',
                         amount: t.amount,
                         isCredit: t.isCredit,
                         icon: cat?.iconData ?? Icons.circle,
@@ -382,7 +382,7 @@ class _QuickActions extends StatelessWidget {
                     decoration: const InputDecoration(labelText: 'Wallet'),
                     items: walletChoices.map((key) => DropdownMenuItem(
                       value: key,
-                      child: Text(key.label(wallets.sims), overflow: TextOverflow.ellipsis),
+                      child: Text(wallets.label(key), overflow: TextOverflow.ellipsis),
                     )).toList(),
                     onChanged: (v) => setState(() => selectedWallet = v ?? WalletKey.unassigned),
                   ),
@@ -574,7 +574,8 @@ class _GoalsPreview extends StatelessWidget {
 void showExportSheet(BuildContext context) {
   final provider = context.read<AppProvider>();
   final wallet = provider.selectedWallet;
-  final walletLabel = wallet?.label(provider.walletOverview.sims) ?? 'All Wallets';
+  final overview = provider.walletOverview;
+  final walletLabel = wallet == null ? 'All Wallets' : overview.label(wallet);
   final isDark = Theme.of(context).brightness == Brightness.dark;
   showModalBottomSheet(
     context: context,
@@ -606,7 +607,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
-                await ExportService.instance.exportToCsv(wallet: wallet);
+                await ExportService.instance.exportToCsv(wallet: wallet, activeSims: overview.sims);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('CSV export failed. Please try again.')),
@@ -628,7 +629,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
-                await ExportService.instance.exportToPdf(wallet: wallet);
+                await ExportService.instance.exportToPdf(wallet: wallet, activeSims: overview.sims);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('PDF export failed. Please try again.')),

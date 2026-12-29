@@ -43,11 +43,23 @@ class AppProvider extends ChangeNotifier {
   List<Transaction> get transactions => _transactions;
   List<Transaction> get recentTransactions => _recentTransactions;
   WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims, balanceSnapshots: _balanceSnapshots);
-  WalletKey? get selectedWallet => walletOverview.keys.contains(_selectedWallet) ? _selectedWallet : null;
+  WalletKey? get selectedWallet {
+    final selected = _selectedWallet;
+    if (selected == null) return null;
+    final overview = walletOverview;
+    final resolved = overview.canonicalKey(selected);
+    return overview.keys.contains(resolved) ? resolved : null;
+  }
   List<Transaction> get walletTransactions => walletOverview.recordsFor(selectedWallet);
   void selectWallet(WalletKey? key) {
-    if (key != null && !walletOverview.keys.contains(key)) return;
-    _selectedWallet = key;
+    if (key == null) {
+      _selectedWallet = null;
+    } else {
+      final overview = walletOverview;
+      final resolved = overview.canonicalKey(key);
+      if (!overview.keys.contains(resolved)) return;
+      _selectedWallet = resolved;
+    }
     notifyListeners();
   }
   Future<void> refreshWalletSims() async {
@@ -114,7 +126,7 @@ class AppProvider extends ChangeNotifier {
     _transactions = await _db.getTransactions();
     _balanceSnapshots = await _db.getBalanceSnapshots();
     try { _activeWalletSims = await SmsSourceService.instance.activeSubscriptions(); } catch (_) { _activeWalletSims = []; }
-    if (!walletOverview.keys.contains(_selectedWallet)) _selectedWallet = null;
+    _selectedWallet = selectedWallet;
     _recentTransactions = _transactions.take(10).toList();
     _budgets = await _db.getBudgets(activeOnly: true);
     _goals = await _db.getSavingsGoals();
@@ -153,7 +165,7 @@ class AppProvider extends ChangeNotifier {
     String? notes,
     WalletKey? wallet,
   }) async {
-    if (wallet != null && wallet != WalletKey.unassigned && !walletOverview.keys.contains(wallet)) {
+    if (wallet != null && wallet != WalletKey.unassigned && !walletOverview.keys.contains(walletOverview.canonicalKey(wallet))) {
       throw ArgumentError("Choose an existing wallet");
     }
     final t = Transaction(

@@ -4,7 +4,6 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
-import '../../models/wallet.dart';
 import '../../widgets/common/wallet_selector.dart';
 import 'package:intl/intl.dart';
 
@@ -159,7 +158,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           },
                           child: TransactionTile(
                             title: t.merchant,
-                            subtitle: '${DateFormat('hh:mm a').format(t.date)} • ${WalletKey.forTransaction(t).label(overview.sims)}',
+                            subtitle: '${DateFormat('hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}',
                             amount: t.amount,
                             isCredit: t.isCredit,
                             icon: cat?.iconData ?? Icons.circle,
@@ -299,7 +298,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               _DetailRow('Type', t.isCredit ? 'Income' : 'Expense'),
               if (t.balance != null)
                 _DetailRow('Balance After', 'GH₵${t.balance!.toStringAsFixed(2)}'),
-              _DetailRow('Wallet', WalletKey.forTransaction(t).label(provider.walletOverview.sims)),
+              _DetailRow('Wallet', provider.walletOverview.label(provider.walletOverview.keyForTransaction(t))),
               if (t.isManual)
                 _DetailRow('Source', 'Manual Entry'),
               const SizedBox(height: 16),

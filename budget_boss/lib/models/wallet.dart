@@ -2,16 +2,18 @@ import 'analytics_summary.dart';
 import 'transaction.dart';
 import '../services/sms_source_service.dart';
 
-/// A viewing/assignment key is not an SMS-source selection. Carrier and
-/// Android subscription identity are both preserved (even on same-network SIMs).
+/// Raw subscription IDs are preserved on transactions. A carrier view is a
+/// presentation/assignment key, not a physical SIM or an SMS-source setting.
 class WalletKey {
   final MomoProvider provider;
   final int? subscriptionId;
+  final bool carrierView;
 
-  const WalletKey(this.provider, this.subscriptionId);
+  const WalletKey(this.provider, this.subscriptionId) : carrierView = false;
+  const WalletKey.carrier(this.provider) : subscriptionId = null, carrierView = true;
   static const unassigned = WalletKey(MomoProvider.unknown, null);
 
-  String get id => '${provider.name}:${subscriptionId ?? 'unknown'}';
+  String get id => '${provider.name}:${carrierView ? 'carrier' : subscriptionId ?? 'unknown'}';
   bool get isIdentified =>
       provider != MomoProvider.unknown && subscriptionId != null;
 
@@ -19,13 +21,12 @@ class WalletKey {
     if (id == null) return null;
     final parts = id.split(':');
     if (parts.length != 2) return null;
-    final provider = MomoProvider.values
-        .where((p) => p.name == parts.first)
-        .firstOrNull;
+    final provider = MomoProvider.values.where((p) => p.name == parts.first).firstOrNull;
     if (provider == null) return null;
-    final sub = parts.last == 'unknown'
-        ? null
-        : normalizeSmsSubscriptionId(parts.last);
+    if (parts.last == 'carrier') {
+      return provider == MomoProvider.unknown ? null : WalletKey.carrier(provider);
+    }
+    final sub = parts.last == 'unknown' ? null : normalizeSmsSubscriptionId(parts.last);
     if (parts.last != 'unknown' && sub == null) return null;
     if (provider == MomoProvider.unknown && sub != null) return null;
     return WalletKey(provider, sub);
@@ -35,10 +36,7 @@ class WalletKey {
     if (t.isManual) return fromId(t.assignedWalletId) ?? unassigned;
     return t.provider == MomoProvider.unknown
         ? unassigned
-        : WalletKey(
-            t.provider,
-            normalizeSmsSubscriptionId(t.smsSubscriptionId),
-          );
+        : WalletKey(t.provider, normalizeSmsSubscriptionId(t.smsSubscriptionId));
   }
 
   String get providerLabel => switch (provider) {
@@ -48,8 +46,9 @@ class WalletKey {
     MomoProvider.unknown => 'Unassigned / cash',
   };
 
+  /// Raw label is retained for transaction detail/provenance and CSV export.
   String label(Iterable<SmsSimOption> sims) {
-    if (provider == MomoProvider.unknown) return providerLabel;
+    if (provider == MomoProvider.unknown || carrierView) return providerLabel;
     if (subscriptionId == null) return '$providerLabel • SIM unknown';
     final sim = sims.where((s) => s.id == subscriptionId).firstOrNull;
     final simLabel = sim != null && sim.slotIndex >= 0
@@ -59,15 +58,13 @@ class WalletKey {
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is WalletKey &&
-      other.provider == provider &&
-      other.subscriptionId == subscriptionId;
+  bool operator ==(Object other) => other is WalletKey &&
+      other.provider == provider && other.subscriptionId == subscriptionId &&
+      other.carrierView == carrierView;
   @override
-  int get hashCode => Object.hash(provider, subscriptionId);
+  int get hashCode => Object.hash(provider, subscriptionId, carrierView);
 }
 
-/// Balance-only carrier receipt, never included in income, spending or budgets.
 class WalletBalanceSnapshot {
   final WalletKey wallet;
   final double balance;
@@ -75,108 +72,187 @@ class WalletBalanceSnapshot {
   const WalletBalanceSnapshot(this.wallet, this.balance, this.date);
 }
 
-/// Current wallet balances are latest receipt snapshots, not net cash flow.
-/// Unknown-SIM receipts may overlap a known wallet and are never added to the
-/// combined balance. Manual records never fabricate a carrier balance.
+/// Current Android subscription IDs can change after SIM swaps or restore.
+/// Group historical profiles without changing their stored transaction IDs.
+/// If active subscriptions cannot all be resolved, report at most one balance
+/// per carrier; do not pretend that historical IDs are multiple current SIMs.
+/// Two confirmed active SIMs of the same carrier stay independent, and their
+/// historical/unknown profiles never contribute to the combined balance.
 class WalletOverview {
   final List<Transaction> transactions;
   final List<SmsSimOption> sims;
-  final Map<WalletKey, List<Transaction>> _groups;
-  final Map<WalletKey, WalletBalanceSnapshot> _balanceOnly = {};
+  final Map<WalletKey, List<Transaction>> _groups = {};
+  final Map<WalletKey, List<WalletBalanceSnapshot>> _snapshots = {};
+  final Map<MomoProvider, Set<int>> _activeByCarrier = {};
+  final Set<WalletKey> _current = {};
+  late final bool activeSimsVerified;
 
   WalletOverview(
     Iterable<Transaction> records, {
     Iterable<SmsSimOption> activeSims = const [],
     Iterable<WalletBalanceSnapshot> balanceSnapshots = const [],
-  }) : transactions = List.of(records),
-       sims = List.of(activeSims),
-       _groups = {} {
-    for (final t in transactions) {
-      _groups.putIfAbsent(WalletKey.forTransaction(t), () => []).add(t);
+  }) : transactions = List.of(records), sims = List.of(activeSims) {
+    final snapshots = balanceSnapshots.toList();
+    final providersById = <int, Set<MomoProvider>>{};
+    for (final key in [
+      ...transactions.where((t) => !t.isManual).map(WalletKey.forTransaction),
+      ...snapshots.map((s) => s.wallet),
+    ]) {
+      if (key.isIdentified) providersById.putIfAbsent(key.subscriptionId!, () => {}).add(key.provider);
     }
-    for (final snapshot in balanceSnapshots) {
-      if (snapshot.wallet.provider == MomoProvider.unknown || !snapshot.balance.isFinite || snapshot.balance < 0) continue;
-      _groups.putIfAbsent(snapshot.wallet, () => []);
-      final previous = _balanceOnly[snapshot.wallet];
-      if (previous == null || snapshot.date.isAfter(previous.date)) {
-        _balanceOnly[snapshot.wallet] = snapshot;
+    final validSims = {for (final s in sims) if (normalizeSmsSubscriptionId(s.id) != null && s.slotIndex >= 0) s.id: s};
+    final uniqueSlots = validSims.values.map((s) => s.slotIndex).toSet();
+    var resolved = 0;
+    for (final sim in validSims.values) {
+      final reported = providersById[sim.id] ?? const <MomoProvider>{};
+      final network = _network(sim.carrier);
+      final provider = network ?? (reported.length == 1 ? reported.single : null);
+      if (provider == null) continue;
+      _activeByCarrier.putIfAbsent(provider, () => {}).add(sim.id);
+      resolved++;
+    }
+    activeSimsVerified = validSims.isNotEmpty && resolved == validSims.length && uniqueSlots.length == validSims.length && validSims.length == sims.length;
+
+    if (activeSimsVerified) {
+      for (final entry in _activeByCarrier.entries) {
+        for (final id in entry.value) {
+          final key = WalletKey(entry.key, id);
+          _current.add(key);
+          _groups[key] = [];
+        }
+      }
+    } else {
+      // A carrier identified from the partial active list can have an empty view.
+      for (final provider in _activeByCarrier.keys) {
+        final key = WalletKey.carrier(provider);
+        _groups[key] = [];
+        _current.add(key);
       }
     }
-    // Active SIM labels may create empty wallet views; never use carrier name
-    // to assign unknown-SIM transactions or to change existing provenance.
-    for (final sim in sims) {
-      if (normalizeSmsSubscriptionId(sim.id) == null) continue;
-      final carrier = sim.carrier.toLowerCase().replaceAll(
-        RegExp(r'[^a-z0-9]'),
-        '',
-      );
-      final provider = carrier.startsWith('mtn')
-          ? MomoProvider.mtn
-          : carrier.startsWith('telecel') || carrier.startsWith('vodafone')
-          ? MomoProvider.vodafone
-          : carrier == 'at' ||
-                carrier.startsWith('atghana') ||
-                carrier.startsWith('atmoney') ||
-                carrier.startsWith('airteltigo')
-          ? MomoProvider.airtelTigo
-          : null;
-      if (provider != null)
-        _groups.putIfAbsent(WalletKey(provider, sim.id), () => []);
+    for (final t in transactions) {
+      final raw = WalletKey.forTransaction(t);
+      final key = canonicalKey(raw);
+      _groups.putIfAbsent(key, () => []).add(t);
+      if (!activeSimsVerified && !t.isManual && raw.isIdentified) _current.add(key);
     }
+    for (final snapshot in snapshots) {
+      if (snapshot.wallet.provider == MomoProvider.unknown ||
+          !snapshot.balance.isFinite || snapshot.balance < 0) continue;
+      final key = canonicalKey(snapshot.wallet);
+      _groups.putIfAbsent(key, () => []);
+      _snapshots.putIfAbsent(key, () => []).add(snapshot);
+      if (!activeSimsVerified && snapshot.wallet.isIdentified) _current.add(key);
+    }
+  }
+
+  static MomoProvider? _network(String value) {
+    final carrier = value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (carrier.startsWith('mtn')) return MomoProvider.mtn;
+    if (carrier.startsWith('telecel') || carrier.startsWith('vodafone')) return MomoProvider.vodafone;
+    if (carrier == 'at' || carrier.startsWith('atghana') ||
+        carrier.startsWith('atmoney') || carrier.startsWith('airteltigo')) return MomoProvider.airtelTigo;
+    return null;
+  }
+
+  WalletKey canonicalKey(WalletKey raw) {
+    if (raw.provider == MomoProvider.unknown) return WalletKey.unassigned;
+    if (!activeSimsVerified) return WalletKey.carrier(raw.provider);
+    final active = _activeByCarrier[raw.provider] ?? const <int>{};
+    if (active.length == 1) return WalletKey(raw.provider, active.single);
+    if (raw.subscriptionId != null && active.contains(raw.subscriptionId)) return raw;
+    // Inactive carrier or multiple same-network SIMs: never guess which physical
+    // SIM owned an older receipt. Keep those transactions in a historical view.
+    return WalletKey.carrier(raw.provider);
+  }
+
+  WalletKey keyForTransaction(Transaction tx) => canonicalKey(WalletKey.forTransaction(tx));
+
+  String label(WalletKey key) {
+    final canonical = canonicalKey(key);
+    if (canonical.carrierView && activeSimsVerified) {
+      return '${canonical.providerLabel} • historical';
+    }
+    return canonical.label(sims);
   }
 
   List<WalletKey> get keys => _groups.keys.toList()
     ..sort((a, b) {
       final byProvider = a.provider.index.compareTo(b.provider.index);
       if (byProvider != 0) return byProvider;
-      if (a.subscriptionId == null) return b.subscriptionId == null ? 0 : 1;
-      if (b.subscriptionId == null) return -1;
-      return a.subscriptionId!.compareTo(b.subscriptionId!);
+      final byCurrent = (_current.contains(b) ? 1 : 0).compareTo(_current.contains(a) ? 1 : 0);
+      if (byCurrent != 0) return byCurrent;
+      return (a.subscriptionId ?? 2147483647).compareTo(b.subscriptionId ?? 2147483647);
     });
 
   List<Transaction> recordsFor(WalletKey? key) =>
-      key == null ? transactions : List.of(_groups[key] ?? const []);
+      key == null ? List.of(transactions) : List.of(_groups[canonicalKey(key)] ?? const []);
 
-  Transaction? latestReceipt(WalletKey key) {
+  bool _eligible(WalletKey key, WalletKey raw) {
+    // Only identified SMS receipts contribute to a current/estimated wallet.
+    // Unknown-SIM records remain accessible in history but cannot double count.
+    if (!_current.contains(key)) return true;
+    return raw.isIdentified;
+  }
+
+  /// If a current SIM has any identified reported balance, prefer its exact
+  /// subscription over older mapped profiles. This avoids treating a replaced
+  /// SIM's older account balance as the current SIM's balance.
+  bool _hasExactBalance(WalletKey key) {
+    if (!key.isIdentified || !_current.contains(key)) return false;
+    final fromSms = (_groups[key] ?? const <Transaction>[]).any((t) =>
+        !t.isManual && t.balance != null && t.balance!.isFinite &&
+        WalletKey.forTransaction(t) == key);
+    return fromSms || (_snapshots[key] ?? const <WalletBalanceSnapshot>[]).any((s) => s.wallet == key);
+  }
+
+  Transaction? latestReceipt(WalletKey rawKey) {
+    final key = canonicalKey(rawKey);
+    final exact = _hasExactBalance(key);
     Transaction? latest;
     for (final t in _groups[key] ?? const <Transaction>[]) {
-      if (t.isManual || t.balance == null || !t.balance!.isFinite) continue;
-      if (latest == null ||
-          t.date.isAfter(latest.date) ||
-          (t.date.isAtSameMomentAs(latest.date) &&
-              t.id.compareTo(latest.id) > 0)) {
-        latest = t;
+      final raw = WalletKey.forTransaction(t);
+      if (t.isManual || t.balance == null || !t.balance!.isFinite ||
+          !_eligible(key, raw) || (exact && raw != key)) continue;
+      if (latest == null || t.date.isAfter(latest.date) ||
+          (t.date.isAtSameMomentAs(latest.date) && t.id.compareTo(latest.id) > 0)) latest = t;
+    }
+    return latest;
+  }
+
+  WalletBalanceSnapshot? latestReportedBalance(WalletKey rawKey) {
+    final key = canonicalKey(rawKey);
+    final receipt = latestReceipt(key);
+    final exact = _hasExactBalance(key);
+    WalletBalanceSnapshot? latest;
+    if (receipt != null && receipt.balance != null) {
+      latest = WalletBalanceSnapshot(key, receipt.balance!, receipt.date);
+    }
+    for (final snapshot in _snapshots[key] ?? const <WalletBalanceSnapshot>[]) {
+      if (!_eligible(key, snapshot.wallet) || (exact && snapshot.wallet != key)) continue;
+      if (latest == null || snapshot.date.isAfter(latest.date)) {
+        latest = WalletBalanceSnapshot(key, snapshot.balance, snapshot.date);
       }
     }
     return latest;
   }
 
-  WalletBalanceSnapshot? latestReportedBalance(WalletKey key) {
-    final receipt = latestReceipt(key);
-    final snapshot = _balanceOnly[key];
-    if (snapshot != null && (receipt == null || snapshot.date.isAfter(receipt.date))) return snapshot;
-    if (receipt == null || receipt.balance == null) return null;
-    return WalletBalanceSnapshot(key, receipt.balance!, receipt.date);
-  }
+  List<WalletKey> get identified => keys.where(_current.contains).toList();
+  bool hasVerifiedCurrentBalance(WalletKey key) => activeSimsVerified && _hasExactBalance(canonicalKey(key));
 
-  List<WalletKey> get identified =>
-      keys.where((key) => key.isIdentified).toList();
-  int get reportedCount =>
-      identified.where((key) => latestReportedBalance(key) != null).length;
+  // An active SIM with no exact receipt has no current known balance. Its
+  // history remains visible, but cannot inflate the combined balance.
+  WalletBalanceSnapshot? _currentBalance(WalletKey key) =>
+      activeSimsVerified && !hasVerifiedCurrentBalance(key) ? null : latestReportedBalance(key);
+  int get reportedCount => identified.where((key) => _currentBalance(key) != null).length;
   double? get combinedReportedBalance {
-    final balances = identified
-        .map(latestReportedBalance)
-        .whereType<WalletBalanceSnapshot>()
-        .map((t) => t.balance);
+    final balances = identified.map(_currentBalance).whereType<WalletBalanceSnapshot>().map((s) => s.balance);
     if (balances.isEmpty) return null;
-    // Round to cedis/cents rather than displaying floating point artifacts.
     return (balances.fold<double>(0, (a, b) => a + b) * 100).round() / 100;
   }
 
+  String get balanceSummary => activeSimsVerified
+      ? '$reportedCount of ${identified.length} active SIM wallets reported • historical and cash excluded'
+      : '$reportedCount of ${identified.length} carrier wallets reported • latest per network; SIM details unverified';
   AnalyticsSummary monthly(WalletKey? key, {DateTime? now}) =>
-      AnalyticsSummary.fromTransactions(
-        recordsFor(key),
-        AnalyticsPeriod.thisMonth,
-        now: now,
-      );
+      AnalyticsSummary.fromTransactions(recordsFor(key), AnalyticsPeriod.thisMonth, now: now);
 }

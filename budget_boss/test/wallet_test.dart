@@ -12,6 +12,8 @@ const mtn = WalletKey(MomoProvider.mtn, 17);
 const telecel = WalletKey(MomoProvider.vodafone, 42);
 const secondMtn = WalletKey(MomoProvider.mtn, 82);
 const unknownTelecel = WalletKey(MomoProvider.vodafone, null);
+const mtnCarrier = WalletKey.carrier(MomoProvider.mtn);
+const telecelCarrier = WalletKey.carrier(MomoProvider.vodafone);
 final now = DateTime(2026, 12, 27, 12);
 
 Transaction rec(
@@ -73,23 +75,21 @@ void main() {
           debit: true,
         ),
       ];
-      final wallets = WalletOverview(records);
-      expect(wallets.keys.toSet(), {
-        mtn,
-        telecel,
-        secondMtn,
-        unknownTelecel,
-        WalletKey.unassigned,
-      });
+      final wallets = WalletOverview(records, activeSims: const [
+        SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN'),
+        SmsSimOption(id: 82, slotIndex: 1, carrier: 'MTN'),
+        SmsSimOption(id: 42, slotIndex: 2, carrier: 'Telecel'),
+      ]);
+      expect(wallets.keys.toSet(), {mtn, telecel, secondMtn, WalletKey.unassigned});
       expect(wallets.latestReceipt(telecel)?.id, 'telecel new');
       expect(wallets.latestReceipt(mtn)?.balance, 80);
       expect(wallets.latestReceipt(secondMtn)?.balance, 25);
-      expect(wallets.latestReceipt(unknownTelecel)?.balance, 999);
+      expect(wallets.latestReceipt(unknownTelecel)?.balance, 80); // unknown receipt excluded from current balance
       expect(wallets.latestReceipt(WalletKey.unassigned), isNull);
       expect(wallets.combinedReportedBalance, 185);
       expect(wallets.reportedCount, 3);
       expect(wallets.recordsFor(null).length, 8);
-      expect(wallets.monthly(telecel, now: now).income, 100);
+      expect(wallets.monthly(telecel, now: now).income, 150);
       expect(wallets.monthly(telecel, now: now).expenses, 31);
       expect(wallets.monthly(null, now: now).income, 268);
       expect(wallets.monthly(null, now: now).expenses, 31);
@@ -103,9 +103,9 @@ void main() {
         SmsSimOption(id: 42, slotIndex: 1, carrier: 'Telecel'),
       ],
     );
-    expect(wallets.keys.toSet(), {mtn, telecel, unknownTelecel});
+    expect(wallets.keys.toSet(), {mtn, telecel});
     expect(telecel.label(wallets.sims), 'Telecel Cash • SIM 2');
-    expect(wallets.recordsFor(telecel), isEmpty);
+    expect(wallets.recordsFor(telecel).single.smsSubscriptionId, isNull);
     expect(wallets.combinedReportedBalance, isNull);
     expect(wallets.reportedCount, 0);
     expect(WalletKey.fromId(telecel.id), telecel);
@@ -120,6 +120,9 @@ void main() {
         rec('last month', mtn, DateTime(2026, 11, 30), 200, balance: 200),
         rec('this month', mtn, now, 10, debit: true),
         rec('other sim', secondMtn, now, 40, debit: true),
+      ], activeSims: const [
+        SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN'),
+        SmsSimOption(id: 82, slotIndex: 1, carrier: 'MTN'),
       ]);
       expect(data.monthly(mtn, now: now).income, 0);
       expect(data.monthly(mtn, now: now).expenses, 10);
@@ -127,6 +130,81 @@ void main() {
       expect(data.monthly(null, now: now).expenses, 50);
     },
   );
+
+  test('seven historical Android profiles collapse into two carrier views without double counting', () {
+    final entries = [
+      for (var id = 1; id <= 4; id++)
+        rec('mtn-$id', WalletKey(MomoProvider.mtn, id),
+          now.add(Duration(minutes: id)), 1, balance: id * 10.0),
+      for (var id = 5; id <= 7; id++)
+        rec('telecel-$id', WalletKey(MomoProvider.vodafone, id),
+          now.subtract(Duration(minutes: id)), 1, balance: id * 10.0),
+      rec('unknown newer', unknownTelecel, now.add(const Duration(days: 1)), 1, balance: 900),
+    ];
+    final wallets = WalletOverview(entries, balanceSnapshots: [
+      WalletBalanceSnapshot(const WalletKey(MomoProvider.vodafone, 5), 45.54, now),
+    ]);
+    expect(wallets.activeSimsVerified, isFalse);
+    expect(wallets.keys.toSet(), {mtnCarrier, telecelCarrier});
+    expect(wallets.reportedCount, 2);
+    expect(wallets.combinedReportedBalance, 85.54);
+    expect(wallets.latestReportedBalance(mtnCarrier)?.balance, 40);
+    expect(wallets.latestReportedBalance(telecelCarrier)?.balance, 45.54);
+    expect(wallets.recordsFor(mtnCarrier).length, 4);
+    expect(wallets.recordsFor(telecelCarrier).length, 4);
+    expect(wallets.recordsFor(null).length, 8);
+    expect(entries.map((t) => t.smsSubscriptionId), containsAll([1,2,3,4,5,6,7]));
+    expect(WalletKey.fromId(mtnCarrier.id), mtnCarrier);
+    expect(wallets.label(mtnCarrier), 'MTN MoMo');
+  });
+  test('two verified same-network SIMs stay separate; old profiles excluded from current total', () {
+    final wallets = WalletOverview([
+      rec('current sim1', mtn, now, 5, balance: 35),
+      rec('current sim2', secondMtn, now, 5, balance: 22),
+      rec('old MTN profile', const WalletKey(MomoProvider.mtn, 99), now.add(const Duration(minutes: 1)), 5, balance: 999),
+      rec('unknown profile', const WalletKey(MomoProvider.mtn, null), now, 5, balance: 1000),
+    ], activeSims: const [
+      SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN'),
+      SmsSimOption(id: 82, slotIndex: 1, carrier: 'MTN'),
+    ]);
+    expect(wallets.identified.toSet(), {mtn, secondMtn});
+    expect(wallets.combinedReportedBalance, 57);
+    expect(wallets.recordsFor(mtn).single.id, 'current sim1');
+    expect(wallets.recordsFor(secondMtn).single.id, 'current sim2');
+    expect(wallets.recordsFor(mtnCarrier).length, 2);
+    expect(wallets.label(mtnCarrier), contains('historical'));
+  });
+  test('unmapped or overlapping slot metadata cannot multiply balances', () {
+    final wallets = WalletOverview([
+      rec('old', mtn, now.subtract(const Duration(days: 1)), 5, balance: 99),
+      rec('latest', secondMtn, now, 5, balance: 22),
+    ], activeSims: const [
+      SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN'),
+      SmsSimOption(id: 82, slotIndex: 0, carrier: 'MTN'),
+      SmsSimOption(id: 99, slotIndex: -1, carrier: 'MTN'),
+    ]);
+    expect(wallets.activeSimsVerified, isFalse);
+    expect(wallets.keys, [mtnCarrier]);
+    expect(wallets.combinedReportedBalance, 22);
+  });
+  test('a replaced SIM’s historical balance cannot inflate an exact current balance', () {
+    final wallets = WalletOverview([
+      rec('current', mtn, now, 20, balance: 30),
+      rec('historical newer timestamp', const WalletKey(MomoProvider.mtn, 55), now.add(const Duration(minutes: 3)), 5, balance: 999),
+      rec('inactive Telecel', const WalletKey(MomoProvider.vodafone, 5), now, 5, balance: 100),
+    ], activeSims: const [
+      SmsSimOption(id: 17, slotIndex: 0, carrier: 'MTN'),
+      SmsSimOption(id: 42, slotIndex: 1, carrier: 'Telecel'),
+    ]);
+    expect(wallets.keys.toSet(), {mtn, telecel});
+    expect(wallets.latestReportedBalance(mtn)?.balance, 30);
+    expect(wallets.latestReportedBalance(telecel)?.balance, 100);
+    expect(wallets.hasVerifiedCurrentBalance(telecel), isFalse);
+    expect(wallets.reportedCount, 1);
+    expect(wallets.combinedReportedBalance, 30);
+    expect(wallets.recordsFor(mtn).length, 2);
+  });
+
   test(
     'assigned manual entry persists independently of SMS provenance',
     () async {

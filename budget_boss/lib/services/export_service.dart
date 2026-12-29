@@ -8,6 +8,7 @@ import 'dart:io';
 import '../models/transaction.dart';
 import '../models/wallet.dart';
 import 'database_service.dart';
+import 'sms_source_service.dart';
 
 class ExportService {
   ExportService._();
@@ -15,9 +16,10 @@ class ExportService {
 
   final DatabaseService _db = DatabaseService();
 
-  Future<void> exportToCsv({WalletKey? wallet}) async {
+  Future<void> exportToCsv({WalletKey? wallet, Iterable<SmsSimOption> activeSims = const []}) async {
     final records = await _db.getTransactions();
-    final List<Transaction> transactions = WalletOverview(records).recordsFor(wallet);
+    final overview = WalletOverview(records, activeSims: activeSims);
+    final List<Transaction> transactions = overview.recordsFor(wallet);
     
     final List<List<dynamic>> rows = [
       ['Date', 'Merchant', 'Amount (GHS)', 'Type', 'Category ID', 'Provider', 'Wallet', 'Manual Entry', 'Notes']
@@ -50,9 +52,10 @@ class ExportService {
     );
   }
 
-  Future<void> exportToPdf({WalletKey? wallet}) async {
+  Future<void> exportToPdf({WalletKey? wallet, Iterable<SmsSimOption> activeSims = const []}) async {
     final records = await _db.getTransactions();
-    final List<Transaction> transactions = WalletOverview(records).recordsFor(wallet);
+    final overview = WalletOverview(records, activeSims: activeSims);
+    final List<Transaction> transactions = overview.recordsFor(wallet);
     final categories = await _db.getCategories();
     final categoryMap = {for (final c in categories) c.id: c.name};
     
@@ -79,7 +82,7 @@ class ExportService {
             ),
           ),
           pw.SizedBox(height: 12),
-          pw.Text('Wallet: ${wallet?.label(const []).replaceAll('•', '-') ?? 'All Wallets'}'),
+          pw.Text('Wallet: ${wallet == null ? 'All Wallets' : overview.label(wallet).replaceAll('•', '-')}'),
           pw.Text('Total Transactions: ${transactions.length}',
             style: const pw.TextStyle(fontSize: 12)),
           pw.SizedBox(height: 16),
