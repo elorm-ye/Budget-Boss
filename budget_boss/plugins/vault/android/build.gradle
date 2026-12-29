@@ -1,0 +1,11 @@
+group 'com.budgetboss.vault'
+version '1.0'
+apply plugin: 'com.android.library'
+android {
+    namespace 'com.budgetboss.vault'
+    compileSdk 36
+    defaultConfig { minSdk 26 }
+}
+dependencies {
+    implementation 'net.zetetic:sqlcipher-android:4.10.0'
+}

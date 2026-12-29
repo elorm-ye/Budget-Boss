@@ -180,6 +180,8 @@ void main() {
         expect(await ingestSelectedInbox(provider, messages, source), 1);
         expect(await ingestSelectedInbox(provider, messages, source), 0);
         expect(provider.transactions.single.smsSubscriptionId, 42);
+        final stored = (await db.getTransactions()).single;
+        expect(stored.rawSms, matches(RegExp(r'^sha256:[a-f0-9]{64}$')));
         expect(provider.totalIncomeThisMonth, 20);
         provider.dispose();
       },

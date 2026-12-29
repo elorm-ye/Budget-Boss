@@ -1,0 +1,14 @@
+name: budget_boss_vault
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.11.5
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.budgetboss.vault
+        pluginClass: VaultPlugin
