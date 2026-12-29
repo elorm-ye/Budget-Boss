@@ -1,5 +1,6 @@
 """Verify the actual release APK through onboarding and the manual-entry path."""
 import re
+import secrets
 from pathlib import Path
 import subprocess
 import time
@@ -33,6 +34,18 @@ def find(label, *, tap=False, seconds=45):
         time.sleep(1)
     raise RuntimeError("Screen did not show: " + label)
 
+def enter_pin(pin):
+    # Match the entire numeric key and keep the temporary PIN out of CI output.
+    keys = {}
+    for node in screen().iter("node"):
+        text = (node.get("text") or node.get("content-desc") or "").strip()
+        if text in pin and len(text) == 1:
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+            keys[text] = (str((x1+x2)//2), str((y1+y2)//2))
+    for digit in pin:
+        adb("shell", "input", "tap", *keys[digit])
+        time.sleep(0.15)
+
 previous = Path("dist/previous.apk")
 if previous.is_file():
     print(adb("install", str(previous)))
@@ -63,6 +76,20 @@ find("Settings")
 # Find the actual SMS source selector on the settings list.
 sizes=re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
 width,height=map(int,sizes[-1])
+# The clean emulator has no device credential. Exercise app PIN setup and
+# reauthentication before changing which SIMs are imported.
+pin = "".join(secrets.choice("0123456789") for _ in range(6))
+for _ in range(6):
+    try:
+        find("PIN Lock", tap=True, seconds=4)
+        break
+    except RuntimeError:
+        adb("shell","input","swipe",str(width//2),str(int(height*0.70)),str(width//2),str(int(height*0.40)),"500")
+find("Create a 6-Digit PIN")
+enter_pin(pin)
+find("Confirm your PIN")
+enter_pin(pin)
+find("PIN Lock")
 for _ in range(7):
     try:
         find("SMS source", tap=True, seconds=4)
@@ -71,6 +98,8 @@ for _ in range(7):
         adb("shell","input","swipe",str(width//2),str(int(height*0.80)),str(width//2),str(int(height*0.30)),"500")
 else:
     raise RuntimeError("SMS source selector missing")
+find("Enter PIN to Unlock")
+enter_pin(pin)
 find("All SIMs")
 # A single-SIM emulator is sufficient to verify the real Android channel.
 # Physical dual-SIM identity and real carrier SMS are covered by synthetic

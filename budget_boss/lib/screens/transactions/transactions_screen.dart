@@ -1,3 +1,4 @@
+import '../security/lock_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/app_provider.dart';
@@ -148,7 +149,8 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                                 ],
                               ),
                             );
-                            if (confirm != true) return false;
+                            if (confirm != true || !context.mounted ||
+                                !await confirmSensitiveAction(context) || !context.mounted) return false;
                             try {
                               await provider.deleteTransaction(t.id);
                             } catch (_) {

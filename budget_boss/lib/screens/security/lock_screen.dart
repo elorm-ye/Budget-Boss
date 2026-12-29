@@ -3,6 +3,31 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/security_service.dart';
 
+import 'package:provider/provider.dart';
+import '../../providers/app_provider.dart';
+
+Future<bool> confirmSensitiveAction(BuildContext context) async {
+  final app = context.read<AppProvider>();
+  if (!app.pinEnabled && !app.biometricEnabled) {
+    final ok = await SecurityService.instance.authenticateDevice();
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Authentication required. Use your device lock or set a Budget Boss PIN.')));
+    }
+    return ok;
+  }
+  return await Navigator.of(context).push<bool>(MaterialPageRoute(
+    builder: (route) => LockScreen(
+      mode: LockScreenMode.verify,
+      allowPin: app.pinEnabled,
+      allowBiometric: app.biometricEnabled,
+      onUnlocked: () {
+        if (ModalRoute.of(route)?.isCurrent == true) Navigator.pop(route, true);
+      },
+    ),
+  )) == true;
+}
+
 enum LockScreenMode {
   verify,
   setup,
@@ -33,7 +58,23 @@ class LockScreen extends StatefulWidget {
 
 class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateMixin {
   String _input = '';
-  int _failedAttempts = 0;
+  int _digits = 6;
+  bool _ready = false;
+
+  Future<void> _loadPin() async {
+    try {
+      final service = SecurityService.instance;
+      final length = await service.pinLength();
+      final deadline = await service.retryAt();
+      if (mounted) setState(() {
+        _digits = length;
+        _retryAt = deadline;
+        _ready = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isError = true);
+    }
+  }
   DateTime? _retryAt;
   bool _authenticating = false;
   bool _isError = false;
@@ -43,6 +84,11 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    if (widget.mode == LockScreenMode.verify && widget.allowPin) {
+      _loadPin();
+    } else {
+      _ready = true;
+    }
     _shakeController = AnimationController(
       duration: const Duration(milliseconds: 500),
       vsync: this,
@@ -74,7 +120,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       final canAuth = await SecurityService.instance.canAuthenticateWithBiometrics();
       if (canAuth) {
         final success = await SecurityService.instance.authenticateWithBiometrics();
-        if (success && mounted) widget.onUnlocked?.call();
+        if (success && mounted && ModalRoute.of(context)?.isCurrent == true) widget.onUnlocked?.call();
       }
     } finally {
       _authenticating = false;
@@ -82,7 +128,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
   }
 
   void _onKeyPress(String val) {
-    if (_input.length >= 4 || _authenticating ||
+    if (!_ready || _input.length >= _digits || _authenticating ||
         (widget.mode == LockScreenMode.verify && !widget.allowPin)) return;
     if (_retryAt != null && DateTime.now().isBefore(_retryAt!)) {
       setState(() => _isError = true);
@@ -93,13 +139,13 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       _isError = false;
     });
 
-    if (_input.length == 4) {
+    if (_input.length == _digits) {
       _processInput();
     }
   }
 
   void _onBackspace() {
-    if (_input.isEmpty || _input.length == 4 || _authenticating) return;
+    if (_input.isEmpty || _input.length == _digits || _authenticating) return;
     setState(() {
       _input = _input.substring(0, _input.length - 1);
       _isError = false;
@@ -108,16 +154,17 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
 
   Future<void> _processInput() async {
     if (widget.mode == LockScreenMode.verify) {
+      _authenticating = true;
       final matched = await SecurityService.instance.verifyPin(_input);
       if (!mounted) return;
+      _authenticating = false;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       if (matched) {
         widget.onUnlocked?.call();
       } else {
-        _failedAttempts++;
-        if (_failedAttempts >= 5) {
-          _retryAt = DateTime.now().add(const Duration(seconds: 30));
-          _failedAttempts = 0;
-        }
+        _ready = false;
+        await _loadPin();
+        if (!mounted) return;
         _triggerError();
       }
     } else if (widget.mode == LockScreenMode.setup) {
@@ -155,15 +202,16 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       case LockScreenMode.verify:
         return widget.allowPin ? 'Enter PIN to Unlock' : 'Unlock with Biometrics';
       case LockScreenMode.setup:
-        return 'Create a 4-Digit PIN';
+        return 'Create a 6-Digit PIN';
       case LockScreenMode.confirmSetup:
         return 'Confirm your PIN';
     }
   }
 
   String get _subtitle {
+    if (!_ready && _isError) return 'Secure storage unavailable. Reopen the app.';
     if (_retryAt != null && DateTime.now().isBefore(_retryAt!)) {
-      return 'Too many attempts. Wait 30 seconds.';
+      return 'Too many attempts. Wait ${_retryAt!.difference(DateTime.now()).inSeconds + 1} seconds.';
     }
     if (_isError) {
       return widget.mode == LockScreenMode.confirmSetup
@@ -176,7 +224,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
       case LockScreenMode.setup:
         return 'Secure your transaction details';
       case LockScreenMode.confirmSetup:
-        return 'Re-enter your 4-digit PIN to confirm';
+        return 'Re-enter your 6-digit PIN to confirm';
     }
   }
 
@@ -242,7 +290,7 @@ class _LockScreenState extends State<LockScreen> with SingleTickerProviderStateM
                     offset: Offset(_shakeAnimation.value * (1 - _shakeController.value), 0),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(4, (index) {
+                      children: List.generate(_digits, (index) {
                         final filled = index < _input.length;
                         return AnimatedContainer(
                           duration: const Duration(milliseconds: 150),

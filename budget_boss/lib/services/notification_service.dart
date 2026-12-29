@@ -28,23 +28,20 @@ class NotificationService {
     return granted ?? false;
   }
 
-  Future<void> showTransactionNotification({
-    required String title,
-    required String body,
-  }) async {
+  Future<void> showTransactionNotification() async {
     const androidDetails = AndroidNotificationDetails(
       'momo_transactions',
       'MoMo Transactions',
       channelDescription: 'Notifications for tracked mobile money transactions',
       importance: Importance.high,
       priority: Priority.high,
-      visibility: NotificationVisibility.private,
+      visibility: NotificationVisibility.secret,
     );
     const details = NotificationDetails(android: androidDetails);
     await _notificationsPlugin.show(
       2 + (DateTime.now().millisecondsSinceEpoch % 2147483645),
-      title,
-      body,
+      'Budget Boss',
+      'Open the app to review your latest activity.',
       details,
     );
   }
@@ -63,6 +60,7 @@ class NotificationService {
       channelDescription: 'Get a recap of your daily spending limits each evening',
       importance: Importance.defaultImportance,
       priority: Priority.defaultPriority,
+      visibility: NotificationVisibility.secret,
     );
     const details = NotificationDetails(android: androidDetails);
 

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter/foundation.dart';
@@ -21,9 +22,31 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const _privacy = MethodChannel('budget_boss/privacy');
+  bool _secure = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPrivacy();
+  }
+
+  Future<void> _loadPrivacy([bool? value]) async {
+    try {
+      final enabled = await _privacy.invokeMethod<bool>(value == null ? 'get' : 'set', value);
+      if (mounted) setState(() => _secure = enabled ?? true);
+    } on MissingPluginException {
+      // Android only.
+    } on PlatformException {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to change screen protection.')));
+    }
+  }
+
   late Future<SmsSourceSelection> _smsSource = SmsSourceService.instance.readSelection();
 
   Future<bool> _chooseSource() async {
+    if (!await confirmSensitiveAction(context) || !mounted) return false;
     final selected = await chooseSmsSource(context);
     if (mounted && selected) {
       setState(() => _smsSource = SmsSourceService.instance.readSelection());
@@ -111,6 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Set a PIN first so you can unlock if biometrics are unavailable.')));
                         return;
                       }
+                      if (!await confirmSensitiveAction(context) || !context.mounted) return;
                       final available = await SecurityService.instance.canAuthenticateWithBiometrics();
                       if (!context.mounted) return;
                       if (!available) {
@@ -129,6 +153,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         );
                       }
                     } else {
+                      if (!await confirmSensitiveAction(context) || !context.mounted) return;
                       await provider.setBiometricEnabled(false);
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -143,7 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: _SettingsTile(
                 icon: Icons.lock_rounded,
                 title: 'PIN Lock',
-                subtitle: provider.pinEnabled ? 'Enabled' : 'Set a 4-digit PIN',
+                subtitle: provider.pinEnabled ? 'Enabled' : 'Set a 6-digit PIN',
                 onTap: () {
                   if (provider.pinEnabled) {
                     Navigator.push(
@@ -199,6 +224,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
 
             
+            if (defaultTargetPlatform == TargetPlatform.android)
+              SliverToBoxAdapter(child: _SettingsTile(
+                icon: Icons.screen_lock_portrait_rounded,
+                title: 'Screen protection',
+                subtitle: 'Block screenshots and screen recording',
+                trailing: Switch.adaptive(value: _secure, onChanged: (value) async {
+                  if (!value && !await confirmSensitiveAction(context)) return;
+                  if (mounted) await _loadPrivacy(value);
+                }),
+              )),
             SliverToBoxAdapter(
               child: SectionHeader(title: 'Notifications'),
             ),
@@ -358,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: 'Financial data stays on your device',
                 onTap: () => showDialog<void>(context: context, builder: (ctx) => AlertDialog(
                   title: const Text('Privacy'),
-                  content: const Text('Budget Boss stores financial records and matching SMS locally. SMS permission is optional; you can record transactions manually. Your chosen exports can contain sensitive information. Update checks contact the official GitHub Releases endpoint without sending financial data. Android backup is disabled; uninstalling may erase your records.'),
+                  content: const Text('Budget Boss stores financial records and SMS fingerprints locally. Older records may retain original messages. SMS permission is optional; you can record transactions manually. Your chosen exports can contain sensitive information. Update checks contact the official GitHub Releases endpoint without sending financial data. Android backup is disabled; uninstalling may erase your records.'),
                   actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
                 )),
               ),
@@ -396,11 +431,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () async {
                 Navigator.pop(ctx);
                 try {
+                  if (!await confirmSensitiveAction(context) || !context.mounted) return;
                   await ExportService.instance.exportToCsv();
                 } catch (e) {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('CSV export failed: $e')),
+                    SnackBar(content: Text('CSV export failed. Please retry.')),
                   );
                 }
               },
@@ -419,11 +455,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () async {
                 Navigator.pop(ctx);
                 try {
+                  if (!await confirmSensitiveAction(context) || !context.mounted) return;
                   await ExportService.instance.exportToPdf();
                 } catch (e) {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('PDF export failed: $e')),
+                    SnackBar(content: Text('PDF export failed. Please retry.')),
                   );
                 }
               },

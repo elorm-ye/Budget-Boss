@@ -1,3 +1,4 @@
+import '../security/lock_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
@@ -582,6 +583,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
+                if (!await confirmSensitiveAction(context) || !context.mounted) return;
                 await ExportService.instance.exportToCsv(wallet: wallet, activeSims: overview.sims);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -604,6 +606,7 @@ void showExportSheet(BuildContext context) {
             onTap: () async {
               Navigator.pop(ctx);
               try {
+                if (!await confirmSensitiveAction(context) || !context.mounted) return;
                 await ExportService.instance.exportToPdf(wallet: wallet, activeSims: overview.sims);
               } catch (_) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
