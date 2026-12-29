@@ -24,6 +24,7 @@ class TestSignerCertificate(unittest.TestCase):
 
     def test_multi_signer_or_mismatch_rejected(self):
         for output in [
+            f"Number of signers: 1\nSigner #1 certificate DN: CN=Android Debug,O=Android,C=US\nSigner #1 certificate SHA-256 digest: {CERT}\n",
             f"Number of signers: 2\nSigner #1 certificate SHA-256 digest: {CERT}\n",
             f"Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {CERT}\nV3.0 Signer: certificate SHA-256 digest: {OTHER}\n",
             f"Number of signers: 1\nV3.0 Signer: public key SHA-256 digest: {CERT}\n",

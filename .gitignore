@@ -41,3 +41,16 @@ budget_boss/ios/.symlinks/
 budget_boss/ios/Flutter/Flutter.framework/
 budget_boss/ios/Flutter/Flutter.podspec
 *.iml
+
+# Local credentials, Android signing material and generated distributions
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+.env
+.env.*
+!.env.example
+budget_boss/dist/

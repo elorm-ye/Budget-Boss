@@ -8,6 +8,8 @@ CERT_LINE = re.compile(
 )
 
 def signed_certificate(output: str) -> str:
+    if re.search(r"certificate DN:.*CN\s*=\s*Android Debug", output, re.I):
+        raise ValueError("Development signing certificate")
     lines = output.splitlines()
     counts = [line.strip() for line in lines if line.strip().startswith("Number of signers:")]
     if counts != ["Number of signers: 1"]:

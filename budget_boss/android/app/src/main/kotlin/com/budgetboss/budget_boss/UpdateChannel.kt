@@ -57,7 +57,7 @@ class UpdateChannel(private val activity: MainActivity, messenger: BinaryMesseng
                         val path = requireNotNull(call.argument<String>("path"))
                         val build = requireNotNull(call.argument<Number>("build")).toLong()
                         val expected = requireNotNull(call.argument<String>("certificate"))
-                        install(path, build, expected)
+                        install(path, build, expected, requireNotNull(call.argument<String>("version")))
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -69,14 +69,15 @@ class UpdateChannel(private val activity: MainActivity, messenger: BinaryMesseng
     }
 
     @Suppress("DEPRECATION")
-    private fun install(path: String, build: Long, expected: String) {
+    private fun install(path: String, build: Long, expected: String, version: String) {
         require(pm.canRequestPackageInstalls())
         val file = File(path).canonicalFile
         val updates = File(activity.cacheDir, "updates").canonicalFile
         require(file.parentFile == updates && file.name == "budget-boss-$build.apk" && file.isFile)
         val current = installed()
         val archive = requireNotNull(pm.getPackageArchiveInfo(file.path, signingFlag))
-        require(archive.packageName == activity.packageName)
+        require(archive.packageName == activity.packageName && archive.versionName == version)
+        require(archive.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0)
         require(versionCode(archive) == build && build > versionCode(current))
         require(expected == certificate(current) && expected == certificate(archive))
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
