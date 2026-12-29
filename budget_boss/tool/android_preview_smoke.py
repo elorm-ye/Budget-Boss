@@ -42,7 +42,7 @@ def find(label, *, tap=False, seconds=45, exact=False, clickable=False):
     # Expose only hard-coded labels and stage codes on this synthetic emulator.
     # Never print UI dumps, exception bodies, message text or database arguments.
     log = adb("logcat", "-d", "-s", "flutter:I")
-    stages = re.findall(r'Vault status (directory|envelope|encoding|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema|migration_lock|migration_source|migration_integrity|migration_journal|migration_attach|migration_export|migration_compare|migration_verify|migration_replace)\b', log)
+    stages = re.findall(r'Vault status (directory|envelope|encoding|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema|migration_lock|migration_source|migration_integrity|migration_journal|migration_attach|migration_export|migration_compare|migration_verify|migration_replace|migration_copy_key|migration_copy_integrity|migration_copy_version|migration_copy_header|migration_copy_hmac|migration_sidecars|migration_empty_sidecar|migration_source_journal|migration_source_wal|migration_source_shm|migration_stage_journal|migration_stage_wal|migration_stage_shm)\b', log)
     print("Storage stages:", stages, flush=True)
     try:
         tree = ET.tostring(screen(), encoding="unicode")

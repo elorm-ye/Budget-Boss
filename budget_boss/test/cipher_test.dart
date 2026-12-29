@@ -73,6 +73,8 @@ void main() {
         );
       }
       original.dispose();
+      // The platform's rollback journal may still exist but be empty.
+      File('$path-journal').writeAsBytesSync([]);
       File('$path.encrypting').writeAsStringSync('interrupted');
       migrateToCipher(path, key);
       migrateToCipher(path, key);
