@@ -74,19 +74,41 @@ CATEGORY = "Food & Groceries"
 def click(label, *, exact=True):
     find(label, tap=True, exact=exact, clickable=True)
 
-def type_field(label, value):
-    find(label, tap=True)
+def type_field(index, value):
+    # Flutter exposes editable semantics separately from floating input labels.
+    # Locate the editable controls by class and vertical position, not by text.
+    deadline = time.monotonic() + 25
+    fields = []
+    while time.monotonic() < deadline:
+        try:
+            fields = []
+            for node in screen().iter("node"):
+                if node.get("class") == "android.widget.EditText":
+                    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+                    if x2 > x1 and y2 > y1:
+                        fields.append((y1, x1, (x1+x2)//2, (y1+y2)//2))
+            fields.sort()
+            if len(fields) > index:
+                break
+        except (subprocess.CalledProcessError, ET.ParseError, ValueError):
+            pass
+        time.sleep(1)
+    if len(fields) <= index:
+        raise RuntimeError("Editable control missing: expected index " + str(index))
+    _, _, x, y = fields[index]
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.5)
     adb("shell", "input", "text", value)
-    # Dismiss the input method; the sheet remains open.
     if re.search(r"m(?:InputShown|IsInputViewShown|ShowRequested)=true",
                  adb("shell", "dumpsys", "input_method")):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(.5)
 
 def create_fixture():
     click("Add")
     find("Add Transaction")
-    type_field("Amount (GH", AMOUNT)
-    type_field("Merchant / Description", MERCHANT)
+    type_field(0, AMOUNT)
+    type_field(1, MERCHANT)
     click("Category", exact=False)
     click(CATEGORY, exact=False)
     click("Add Transaction")
@@ -99,18 +121,18 @@ def create_fixture():
     click("Create Budget")
     click("Category", exact=False)
     click(CATEGORY, exact=False)
-    type_field("Budget Amount (GH", "200")
+    type_field(0, "200")
     click("Create Budget")
     find(CATEGORY)
     find("of GH₵200")
     click("Goals")
     click("Create Goal")
-    type_field("Goal Name", GOAL)
-    type_field("Target Amount (GH", "500")
+    type_field(0, GOAL)
+    type_field(1, "500")
     click("Create Goal")
     find(GOAL)
     click("Add")
-    type_field("Amount to save (GH", "35")
+    type_field(0, "35")
     click("Save")
     find("GH₵ 35.00")
     click("Home")
