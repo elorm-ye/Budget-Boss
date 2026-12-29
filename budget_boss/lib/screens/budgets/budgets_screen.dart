@@ -1,3 +1,4 @@
+import '../security/lock_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/app_provider.dart';
@@ -62,7 +63,11 @@ class BudgetsScreen extends StatelessWidget {
                       categoryIcon: cat?.iconData ?? Icons.circle,
                       categoryColor: cat?.colorValue ?? AppColors.textTertiary,
                       onTap: () => _showBudgetDetails(context, budget, provider),
-                      onDelete: () => provider.deleteBudget(budget.id),
+                      onDelete: () async {
+                        if (await confirmSensitiveAction(context) && context.mounted) {
+                          await provider.deleteBudget(budget.id);
+                        }
+                      },
                     );
                   },
                   childCount: provider.budgets.length,
@@ -297,9 +302,10 @@ class BudgetsScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: () {
-                    provider.deleteBudget(budget.id);
-                    Navigator.pop(ctx);
+                  onPressed: () async {
+                    if (!await confirmSensitiveAction(ctx) || !ctx.mounted) return;
+                    await provider.deleteBudget(budget.id);
+                    if (ctx.mounted) Navigator.pop(ctx);
                   },
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.danger,

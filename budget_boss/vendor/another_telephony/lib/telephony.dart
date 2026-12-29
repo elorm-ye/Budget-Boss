@@ -27,9 +27,9 @@ void _flutterSmsSetupBackgroundChannel(
       try {
         await handlerFunction(SmsMessage.fromMap(
             call.arguments['message'], INCOMING_SMS_COLUMNS));
-      } catch (e) {
-        print('Unable to handle incoming background message.');
-        print(e);
+      } catch (_) {
+        // Platform errors can include the complete incoming message.
+        debugPrint('Unable to handle incoming background message.');
       }
       return Future<void>.value();
     }

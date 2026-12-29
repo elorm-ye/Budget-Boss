@@ -1,3 +1,4 @@
+import '../security/lock_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -100,6 +101,7 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
         if (allow == true && mounted) await _service.openInstallSettings();
         return;
       }
+      if (!mounted || !await confirmSensitiveAction(context) || !mounted) return;
       await _service.install(file, update);
     } catch (_) {
       if (mounted) setState(() => _error = 'Android could not verify or open the update. Your existing app and records have not been removed.');

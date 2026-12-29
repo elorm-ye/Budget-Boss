@@ -1,3 +1,7 @@
+import 'dart:ui' show PlatformDispatcher;
+import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'dart:async';
+import 'services/export_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +20,16 @@ import 'services/sms_tracking_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kReleaseMode) {
+    // Framework diagnostics and asynchronous exception strings can contain
+    // database arguments, SMS text or user-entered values.
+    FlutterError.onError = (_) => debugPrint('Application error');
+    PlatformDispatcher.instance.onError = (_, _) {
+      debugPrint('Unexpected application error');
+      return true;
+    };
+  }
+  unawaited(ExportService.cleanCache());
   // All Outfit font weights used by the theme ship in the APK.
   GoogleFonts.config.allowRuntimeFetching = false;
   try {

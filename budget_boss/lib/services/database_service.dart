@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'encrypted_database.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
@@ -31,11 +34,7 @@ class DatabaseService {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'budget_boss.db');
 
-    return await openDatabase(
-      path,
-      version: 4,
-      onCreate: _createTables,
-      onUpgrade: (db, oldVersion, newVersion) async {
+    return openWallet(path, _createTables, (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           // Preserve all existing transactions, budgets and goals. Older SMS
           // records have no reliable SIM identity and remain unidentified.
@@ -210,6 +209,17 @@ class DatabaseService {
     }
   }
 
+  static String _fingerprint(String sms) {
+    if (RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(sms)) return sms;
+    return 'sha256:${sha256.convert(utf8.encode(sms))}';
+  }
+
+  static Map<String, dynamic> _stored(Transaction transaction) {
+    final row = transaction.toMap();
+    if (transaction.rawSms != null) row['rawSms'] = _fingerprint(transaction.rawSms!);
+    return row;
+  }
+
   /// Insert once and update budget totals in the same SQLite transaction.
   /// Distinct payments with the same wording at different times are retained.
   Future<bool> insertTransaction(Transaction transaction) async {
@@ -226,21 +236,22 @@ class DatabaseService {
         final simClause = subscription == null ? '' :
             ' AND (smsSubscriptionId = ? OR smsSubscriptionId IS NULL)';
         final duplicates = await txn.query(
-          'transactions', columns: ['id'],
-          where: 'rawSms = ? AND provider = ? AND date >= ? AND date <= ?$simClause',
+          'transactions', columns: ['rawSms'],
+          where: 'rawSms IS NOT NULL AND provider = ? AND date >= ? AND date <= ?$simClause',
           whereArgs: [
-            rawSms, transaction.provider.index,
+            transaction.provider.index,
             date.subtract(const Duration(minutes: 2)).toIso8601String(),
             date.add(const Duration(minutes: 2)).toIso8601String(),
             if (subscription != null) subscription,
-          ], limit: 1,
+          ],
         );
-        if (duplicates.isNotEmpty) return false;
+        final digest = _fingerprint(rawSms);
+        if (duplicates.any((row) => _fingerprint(row['rawSms'] as String) == digest)) return false;
       }
       final existing = await txn.query('transactions', columns: ['id'],
           where: 'id = ?', whereArgs: [transaction.id], limit: 1);
       if (existing.isNotEmpty) return false;
-      await txn.insert('transactions', transaction.toMap());
+      await txn.insert('transactions', _stored(transaction));
       await _recalculate(txn);
       return true;
     });
@@ -308,7 +319,7 @@ class DatabaseService {
     _requirePositive(transaction.amount);
     final db = await database;
     await db.transaction((txn) async {
-      await txn.update('transactions', transaction.toMap(),
+      await txn.update('transactions', _stored(transaction),
           where: 'id = ?', whereArgs: [transaction.id]);
       await _recalculate(txn);
     });

@@ -92,17 +92,7 @@ Future<void> _recordBackgroundMessage(SmsMessage message) async {
       return;
     }
 
-    final formattedAmount = 'GH₵${transaction.amount.toStringAsFixed(2)}';
-    final isCredit = transaction.type == TransactionType.credit;
-    final title = isCredit ? 'Funds Received 💰' : 'Spent $formattedAmount 💸';
-    final notificationBody = isCredit
-        ? 'Received $formattedAmount from ${transaction.merchant}'
-        : 'Recorded spending at ${transaction.merchant}';
-
-    await notifications.showTransactionNotification(
-      title: title,
-      body: notificationBody,
-    );
+    await notifications.showTransactionNotification();
   }
 }
 
@@ -148,19 +138,7 @@ class SmsTrackingService {
             );
 
             if (tx != null && provider.notificationsEnabled) {
-              final formattedAmount = 'GH₵${tx.amount.toStringAsFixed(2)}';
-              final isCredit = tx.type == TransactionType.credit;
-              final title = isCredit
-                  ? 'Funds Received 💰'
-                  : 'Spent $formattedAmount 💸';
-              final notificationBody = isCredit
-                  ? 'Received $formattedAmount from ${tx.merchant}'
-                  : 'Recorded spending at ${tx.merchant}';
-
-              await NotificationService.instance.showTransactionNotification(
-                title: title,
-                body: notificationBody,
-              );
+              await NotificationService.instance.showTransactionNotification();
             }
           }
         } catch (error) {

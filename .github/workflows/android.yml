@@ -2,10 +2,16 @@ name: Android preview
 
 on:
   push:
-    branches: [main, docs/budget-boss-release]
+    branches: [main, docs/budget-boss-release, security/v1.4.0]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Sign and publish an approved main build
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +27,8 @@ jobs:
         working-directory: budget_boss
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,43 +44,61 @@ jobs:
           channel: stable
           flutter-version: '3.41.9'
           cache: true
-          pub-cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Install SQLite test library
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev tcl libssl-dev
       - run: flutter test
+      - name: Exercise encrypted migration with pinned SQLCipher
+        run: |
+          set -euo pipefail
+          git clone --depth 1 -b v4.10.0 https://github.com/sqlcipher/sqlcipher.git "$RUNNER_TEMP/cipher"
+          pushd "$RUNNER_TEMP/cipher"
+          test "$(git rev-parse HEAD)" = d41a25f448ba08ce24c0a599cf322046bdaa135a
+          ./configure --with-tempstore=yes
+          make sqlite3.c
+          gcc -D_GNU_SOURCE -include stdint.h -shared -fPIC -O1 -DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=2 -DSQLITE_EXTRA_INIT=sqlcipher_extra_init -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown sqlite3.c -lcrypto -o libsqlite3.so
+          popd
+          TEST_SQLCIPHER=1 LD_LIBRARY_PATH="$RUNNER_TEMP/cipher" flutter test test/cipher_test.dart
       - name: Test APK signer output parser
         run: python3 -m unittest discover -s tool -p 'test_apk_signer_certificate.py'
       - name: Build APK (permanent signer only for approved main)
+        id: apk
         env:
-          KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEYSTORE_BASE64 || '' }}
-          BUDGET_BOSS_STORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_STORE_PASSWORD || '' }}
-          BUDGET_BOSS_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
-          BUDGET_BOSS_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
+          SIGN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish }}
+          KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_SIGNING_KEYSTORE_BASE64 || '' }}
+          BUDGET_BOSS_STORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_SIGNING_STORE_PASSWORD || '' }}
+          BUDGET_BOSS_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_SIGNING_KEY_ALIAS || '' }}
+          BUDGET_BOSS_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_SIGNING_KEY_PASSWORD || '' }}
           EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          flags=()
+          if [[ "$SIGN" == true ]]; then
             if [[ -n "$KEYSTORE_B64" && -n "$BUDGET_BOSS_STORE_PASSWORD" && -n "$BUDGET_BOSS_KEY_ALIAS" && -n "$BUDGET_BOSS_KEY_PASSWORD" && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]; then
               umask 077
               export BUDGET_BOSS_KEYSTORE="$RUNNER_TEMP/budget-boss-release.jks"
               trap 'rm -f "$BUDGET_BOSS_KEYSTORE"' EXIT
               printf '%s' "$KEYSTORE_B64" | base64 --decode > "$BUDGET_BOSS_KEYSTORE"
             else
-              echo "::warning::Permanent release signer not configured; this test APK will not be published."
+              echo "::error::Missing permanent release signing configuration."
+              exit 1
             fi
+          else
+            export BUDGET_BOSS_TEST_APK=1
+            flags+=(--dart-define=BUDGET_BOSS_SMOKE=true)
           fi
+          echo "permanent=$SIGN" >> "$GITHUB_OUTPUT"
           unset KEYSTORE_B64
           flutter config --jdk-dir "$JAVA_HOME"
-          if flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+          if flutter build apk --release "${flags[@]}" --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
             exit 0
           fi
           if ! grep -Eqi 'status code 429|Too Many Requests' "$RUNNER_TEMP/android-build.log"; then
             exit 1
           fi
           sleep 90
-          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
+          flutter build apk --release "${flags[@]}" --build-number="$GITHUB_RUN_NUMBER"
       - name: Test native SIM subscription metadata
         working-directory: budget_boss/android
         run: ./gradlew :another_telephony:testDebugUnitTest
@@ -86,7 +112,9 @@ jobs:
           apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
           certs="$("$apksigner" verify --verbose --print-certs dist/budget-boss.apk)"
           printf '%s\n' "$certs"
-          cert="$(python3 tool/apk_signer_certificate.py <<< "$certs")"
+          if [[ "${{ steps.apk.outputs.permanent }}" == true ]]; then
+            cert="$(python3 tool/apk_signer_certificate.py <<< "$certs")"
+          fi
           version="$(awk '/^version:/ {split($2, v, "+"); print v[1]}' pubspec.yaml)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf '%s\n' "$version" > dist/version.txt
@@ -94,13 +122,14 @@ jobs:
           sha256sum budget-boss.apk > budget-boss.apk.sha256
 
           signed=false
-          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request && -n "$EXPECTED_CERT" ]]; then
+          if [[ "${{ steps.apk.outputs.permanent }}" == true ]]; then
             if [[ ! "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ || "$cert" != "$EXPECTED_CERT" ]]; then
               echo "::error::Verified APK signer differs from pinned certificate; refusing publication."
               exit 1
             fi
             aapt="$(dirname "$apksigner")/aapt"
             badging="$("$aapt" dump badging budget-boss.apk)"
+            if grep -q '^application-debuggable' <<< "$badging"; then exit 1; fi
             actual_code="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging")"
             actual_version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
             [[ "$actual_code" == "$GITHUB_RUN_NUMBER" && "$actual_version" == "$version" ]]
@@ -125,9 +154,15 @@ jobs:
   preview:
     runs-on: ubuntu-latest
     needs: build
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [26, 34]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: budget-boss-android
@@ -164,13 +199,13 @@ jobs:
       - name: Verify installed APK starts on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
           disable-animations: true
           script: python3 budget_boss/tool/android_preview_smoke.py
   publish:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && needs.build.outputs.signed == 'true'
     needs: [build, preview]
     runs-on: ubuntu-latest
     timeout-minutes: 10

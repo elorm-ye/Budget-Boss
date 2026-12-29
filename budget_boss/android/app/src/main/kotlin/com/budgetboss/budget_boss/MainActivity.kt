@@ -8,12 +8,48 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {
+    private val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+    private val privacy by lazy { getSharedPreferences("privacy", MODE_PRIVATE) }
+    private var privacyChannel: MethodChannel? = null
+    private var resumed = false
+
+    private fun applyPrivacy() {
+        if (!resumed || privacy.getBoolean("secure", true)) window.addFlags(secureFlag)
+        else window.clearFlags(secureFlag)
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        applyPrivacy()
+    }
+
+    override fun onPause() {
+        resumed = false
+        applyPrivacy()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        applyPrivacy()
+    }
+
     private var themeChannel: MethodChannel? = null
     private var simChannel: MethodChannel? = null
     private var updateChannel: UpdateChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        privacyChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_boss/privacy")
+        privacyChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "set" && call.arguments is Boolean) {
+                privacy.edit().putBoolean("secure", call.arguments as Boolean).apply()
+                applyPrivacy()
+            }
+            result.success(privacy.getBoolean("secure", true))
+        }
         themeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_boss/theme")
         themeChannel?.setMethodCallHandler { call, result ->
             if (call.method != "accent") {
@@ -58,6 +94,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        privacyChannel?.setMethodCallHandler(null)
+        privacyChannel = null
         themeChannel?.setMethodCallHandler(null)
         themeChannel = null
         updateChannel?.close()

@@ -44,9 +44,11 @@ android {
     buildTypes {
         release {
             // Debug-signed builds may be tested, but may never be published.
-            signingConfig = signingConfigs.getByName(
-                if (releaseStore.isNullOrBlank()) "debug" else "stableRelease"
-            )
+            signingConfig = when {
+                !releaseStore.isNullOrBlank() -> signingConfigs.getByName("stableRelease")
+                System.getenv("BUDGET_BOSS_TEST_APK") == "1" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }

@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /budget_boss
+    schedule: {interval: weekly}
+  - package-ecosystem: gradle
+    directories: [/budget_boss/android, /budget_boss/plugins/vault/android, /budget_boss/vendor/another_telephony/android]
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}

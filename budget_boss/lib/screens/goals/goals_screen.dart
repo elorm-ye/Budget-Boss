@@ -1,3 +1,4 @@
+import '../security/lock_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../providers/app_provider.dart';
@@ -71,7 +72,12 @@ class GoalsScreen extends StatelessWidget {
                       onContribute: () => _showContributeSheet(
                         context, provider, provider.goals[index],
                       ),
-                      onDelete: () => provider.deleteGoal(provider.goals[index].id),
+                      onDelete: () async {
+                        final id = provider.goals[index].id;
+                        if (await confirmSensitiveAction(context) && context.mounted) {
+                          await provider.deleteGoal(id);
+                        }
+                      },
                     );
                   },
                   childCount: provider.goals.length,

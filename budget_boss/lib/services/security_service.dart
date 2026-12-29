@@ -1,7 +1,8 @@
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:isolate';
-import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -17,7 +18,8 @@ class SecurityService {
   bool _authenticating = false;
   bool get isAuthenticating => _authenticating;
 
-  static bool _validPin(String pin) => RegExp(r'^\d{4}$').hasMatch(pin);
+  static bool _validPin(String pin) =>
+      RegExp(r'^(?:\d{4}|\d{6})$').hasMatch(pin);
 
   /// PBKDF2-HMAC-SHA256 with independently generated salts. The PIN hash is
   /// also stored in Android's encrypted secure storage.
@@ -52,14 +54,17 @@ class SecurityService {
     }
   }
 
-  Future<bool> authenticateWithBiometrics() async {
+  Future<bool> authenticateWithBiometrics() => _authenticate(true);
+  Future<bool> authenticateDevice() => _authenticate(false);
+
+  Future<bool> _authenticate(bool biometricOnly) async {
     if (_authenticating) return false;
     _authenticating = true;
     try {
       final bool didAuthenticate = await _auth.authenticate(
         localizedReason: 'Authenticate to unlock Budget Boss',
-        options: const AuthenticationOptions(
-          biometricOnly: true,
+        options: AuthenticationOptions(
+          biometricOnly: biometricOnly,
           stickyAuth: true,
         ),
       );
@@ -72,23 +77,85 @@ class SecurityService {
   }
 
   Future<void> savePin(String pin) async {
-    if (!_validPin(pin)) throw ArgumentError('A four-digit PIN is required.');
+    if (!_validPin(pin)) {
+      throw ArgumentError('A four- or six-digit PIN is required.');
+    }
     final random = Random.secure();
     final salt = List<int>.generate(16, (_) => random.nextInt(256));
     final hash = await Isolate.run(() => _derivePin(pin, salt));
     await _secureStorage.write(
       key: AppConstants.keyPin,
-      value: 'v2:${base64Encode(salt)}:$hash',
+      value: '${pin.length == 6 ? 'v3' : 'v2'}:${base64Encode(salt)}:$hash',
     );
   }
 
+  static const _attemptKey = 'pinAttempts.v1';
+  bool _checking = false;
+
+  Future<int> pinLength() async =>
+      (await _secureStorage.read(
+            key: AppConstants.keyPin,
+          ))?.startsWith('v3:') ==
+          true
+      ? 6
+      : 4;
+
+  // The Android storage plugin uses apply(). Use a synchronous disk commit
+  // on a background task queue for the non-secret throttle state instead.
+  static const _vault = MethodChannel('budget_boss/vault');
+
+  Future<void> _writeAttempts(String? value) async {
+    if (Platform.isAndroid) {
+      await _vault.invokeMethod<void>('setAttempts', value);
+    } else {
+      await _secureStorage.write(key: _attemptKey, value: value);
+    }
+  }
+
+  Future<(int, DateTime)> _attempts() async {
+    final value =
+        (Platform.isAndroid
+            ? await _vault.invokeMethod<String>('attempts')
+            : await _secureStorage.read(key: _attemptKey)) ??
+        '0:0';
+    final parts = value.split(':');
+    return (
+      int.parse(parts.first),
+      DateTime.fromMillisecondsSinceEpoch(int.parse(parts.last)),
+    );
+  }
+
+  Future<DateTime> retryAt() async => (await _attempts()).$2;
+
   Future<bool> verifyPin(String pin) async {
+    if (_checking || !_validPin(pin)) return false;
+    _checking = true;
+    try {
+      final (count, deadline) = await _attempts();
+      final now = DateTime.now();
+      if (now.isBefore(deadline)) return false;
+      // Reserve the attempt before expensive verification, including on process death.
+      final next = count + 1;
+      final delay = next < 5 ? 0 : min(900, 30 << min(5, next - 5));
+      final until = now.add(Duration(seconds: delay)).millisecondsSinceEpoch;
+      await _writeAttempts('$next:$until');
+      if (!await _matches(pin)) return false;
+      await _writeAttempts(null);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<bool> _matches(String pin) async {
     if (!_validPin(pin)) return false;
     try {
       final saved = await _secureStorage.read(key: AppConstants.keyPin);
       if (saved == null) return false;
       final parts = saved.split(':');
-      if (parts.length == 3 && parts[0] == 'v2') {
+      if (parts.length == 3 && (parts[0] == 'v2' || parts[0] == 'v3')) {
         final salt = base64Decode(parts[1]);
         final hash = await Isolate.run(() => _derivePin(pin, salt));
         return _same(hash, parts[2]);
@@ -106,6 +173,7 @@ class SecurityService {
 
   Future<void> clearPin() async {
     await _secureStorage.delete(key: AppConstants.keyPin);
+    await _writeAttempts(null);
   }
 
   Future<bool> hasPin() async {

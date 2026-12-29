@@ -7,25 +7,41 @@ class SmsParserService {
   SmsParserService._();
   static final SmsParserService instance = SmsParserService._();
 
-  static String _normalizeSender(String sender) =>
-      sender.trim().toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
+  static final _senderFormat = RegExp(r'^[A-Za-z]+(?:[ _-][A-Za-z]+)*$');
+  static final _separator = RegExp('[ _-]');
+  static final _providers = <String, MomoProvider>{
+    for (final entry in {
+      MomoProvider.mtn: AppConstants.mtnSenders,
+      MomoProvider.vodafone: AppConstants.vodafoneSenders,
+      MomoProvider.airtelTigo: AppConstants.airtelTigoSenders,
+    }.entries)
+      for (final id in entry.value) ...{
+        id.toLowerCase().replaceAll(_separator, ' '): entry.key,
+        id.toLowerCase().replaceAll(_separator, ''): entry.key,
+      },
+  };
 
   bool isMomoSms(String sender) =>
       detectProvider(sender) != MomoProvider.unknown;
 
   MomoProvider detectProvider(String sender) {
-    final s = _normalizeSender(sender);
-    bool matches(List<String> ids) =>
-        ids.any((id) => s == _normalizeSender(id));
-    if (matches(AppConstants.mtnSenders)) return MomoProvider.mtn;
-    if (matches(AppConstants.vodafoneSenders)) return MomoProvider.vodafone;
-    if (matches(AppConstants.airtelTigoSenders)) return MomoProvider.airtelTigo;
-    return MomoProvider.unknown;
+    final id = sender.trim();
+    if (!_senderFormat.hasMatch(id)) return MomoProvider.unknown;
+    return _providers[id.toLowerCase().replaceAll(_separator, ' ')] ??
+        MomoProvider.unknown;
   }
 
   static const _currency = r'(?:GH(?:S|C|₵|¢)|GHS)';
   static const _number =
       r'((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?)(?![\d,]|\.\d)';
+  static final _unsafe = RegExp(
+    r'[\x00-\x08\x0b\x0c\x0e-\x1f\u200b-\u200f\u202a-\u202e\u2066-\u2069]|https?://|www\.|'
+    r'\b(?:otp\d*|one[ -]?time(?:[ -]?(?:code|pin|password|passcode))?|passcode|password|security code|verification code|'
+    r'not (?:yet )?(?:sent|paid|received|successful|completed|processed|approved|confirmed)|unsuccessful|failed|failure|declined|rejected|expired|'
+    r'in progress|processing|on hold|awaiting|pending|to (?:confirm|approve|authorize)|enter (?:your )?pin|pin code|auth(?:entication)? code|has not been|could not be|will be (?:sent|credited|debited|paid))\b',
+    caseSensitive: false,
+  );
+
   static final _notCompleted = RegExp(
     r'\b(?:failed|unsuccessful|declined|cancelled|canceled|pending|insufficient|otp|verification code|request(?:ed)? to pay|payment request|wait for confirmation|awaiting confirmation|(?:bundle|airtime) purchase request)\b',
     caseSensitive: false,
@@ -45,7 +61,7 @@ class SmsParserService {
     DateTime? timestamp,
   }) {
     final provider = detectProvider(sender);
-    if (provider == MomoProvider.unknown || _notCompleted.hasMatch(body))
+    if (provider == MomoProvider.unknown || body.length > 4096 || _unsafe.hasMatch(body) || _notCompleted.hasMatch(body))
       return null;
 
     // Ignore footer text containing the remaining balance or fee when identifying direction.
@@ -76,6 +92,7 @@ class SmsParserService {
       caseSensitive: false,
     );
     final amounts = currencyAmount.allMatches(transactionText).toList();
+    if (amounts.length != 1) return null;
     final match = anchored.firstMatch(transactionText);
     // A single, explicitly denominated amount is safe to accept with a known direction.
     final amount = _parseNumber(
@@ -106,7 +123,7 @@ class SmsParserService {
   /// Never infer a transaction from that message and never accept failed/OTP notices.
   double? parseBalanceOnlyNotice(String body, String sender) {
     final provider = detectProvider(sender);
-    if (provider == MomoProvider.unknown ||
+    if (provider == MomoProvider.unknown || body.length > 4096 || _unsafe.hasMatch(body) ||
         RegExp(r'\b(?:failed|unsuccessful|declined|cancelled|canceled|insufficient|otp|verification code|pin|password)\b',
           caseSensitive: false).hasMatch(body)) return null;
     final explicitlyReported = RegExp(

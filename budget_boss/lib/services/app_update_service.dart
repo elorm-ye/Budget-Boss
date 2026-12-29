@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,7 +57,26 @@ class AppUpdate {
     );
   }
 
-  bool isNewerThan(InstalledApp installed) => build > installed.build;
+  bool isNewerThan(InstalledApp installed) {
+    if (build <= installed.build) return false;
+    final current = installed.version.split('.');
+    final next = version.split('.');
+    if (current.length != 3 || next.length != 3) return false;
+    for (var i = 0; i < 3; i++) {
+      final a = int.tryParse(current[i]);
+      final b = int.tryParse(next[i]);
+      if (a == null || b == null) return false;
+      if (a != b) return b > a;
+    }
+    return true;
+  }
+
+  Future<bool> matchesFile(File file) async =>
+      await file.length() == size &&
+      (await sha256Digest(file)) == sha256;
+
+  static Future<String> sha256Digest(File file) async =>
+      (await crypto.sha256.bind(file.openRead()).first).toString();
   bool isCompatibleWith(InstalledApp installed) =>
       certificate == installed.certificate;
 }
@@ -156,8 +175,7 @@ class AppUpdateService {
     final partial = File('${file.path}.part');
     if (await partial.exists()) await partial.delete();
     if (await file.exists()) {
-      if (await file.length() == update.size &&
-          (await sha256.bind(file.openRead()).first).toString() == update.sha256) {
+      if (await update.matchesFile(file)) {
         onProgress(1);
         return file;
       }
@@ -181,7 +199,7 @@ class AppUpdateService {
       } finally {
         await sink.close();
       }
-      final digest = await sha256.bind(partial.openRead()).first;
+      final digest = await crypto.sha256.bind(partial.openRead()).first;
       if (received != update.size || digest.toString() != update.sha256) {
         throw const FormatException('APK integrity check failed');
       }
@@ -196,10 +214,16 @@ class AppUpdateService {
       await _channel.invokeMethod<bool>('canInstall') ?? false;
   Future<void> openInstallSettings() async =>
       _channel.invokeMethod<void>('openInstallSettings');
-  Future<void> install(File file, AppUpdate update) async =>
-      _channel.invokeMethod<void>('install', {
-        'path': file.path, 'build': update.build, 'certificate': update.certificate,
+  Future<void> install(File file, AppUpdate update) async {
+    final local = await installed();
+    if (!update.isNewerThan(local) || !update.isCompatibleWith(local) ||
+        !await update.matchesFile(file)) {
+      throw const FormatException('Update verification failed');
+    }
+    await _channel.invokeMethod<void>('install', {
+        'path': file.path, 'build': update.build, 'certificate': update.certificate, 'version': update.version,
       });
+  }
 
   static bool allowedDownloadUri(Uri uri) =>
       uri.scheme == 'https' && uri.port == 443 && uri.userInfo.isEmpty &&
