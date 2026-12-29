@@ -1,22 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
   <title id="title">Budget Boss</title>
   <desc id="desc">Your money, your rules. Personal finance for Ghanaian mobile money users.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#0A8754"/><stop offset=".52" stop-color="#065535"/><stop offset="1" stop-color="#1ABC9C"/>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#103DA6"/><stop offset=".52" stop-color="#1559D6"/><stop offset="1" stop-color="#1466EE"/>
     </linearGradient>
+    <path id="diamond" d="M0 -108 L108 0 0 108 -108 0Z M0 -76 L76 0 0 76 -76 0Z M0 -44 L44 0 0 44 -44 0Z"/>
+    <clipPath id="frame"><rect width="1200" height="320" rx="30"/></clipPath>
   </defs>
   <rect width="1200" height="320" rx="30" fill="url(#bg)"/>
-  <circle cx="1110" cy="-30" r="220" fill="#fff" opacity=".06"/>
-  <circle cx="1110" cy="-30" r="160" fill="#fff" opacity=".055"/>
-  <circle cx="90" cy="350" r="220" fill="#fff" opacity=".06"/>
+  <g clip-path="url(#frame)" fill="none" stroke="#91C7FF" stroke-width="14" stroke-opacity=".42">
+    <use xlink:href="#diamond" x="920" y="93"/>
+    <use xlink:href="#diamond" x="1052" y="177"/>
+    <use xlink:href="#diamond" x="1184" y="93"/>
+    <path d="M1052 133 L1096 177 1052 221 1008 177Z" stroke="#FFFFFF" stroke-opacity="1"/>
+  </g>
   <rect x="69" y="68" width="180" height="180" rx="48" fill="#fff" opacity=".13"/>
   <path d="M107 118 Q107 105 122 105 H196 Q211 105 211 119 V194 Q211 209 196 209 H122 Q107 209 107 194Z" fill="none" stroke="#fff" stroke-width="8"/>
-  <path d="M107 132H210M181 156H217 Q223 156 223 163 V180 Q223 187 217 187H181 Q171 187 171 177V166Q171 156 181 156Z" fill="#D4A843" stroke="#D4A843" stroke-width="4"/>
-  <circle cx="186" cy="172" r="4" fill="#065535"/>
-  <text x="294" y="102" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="5" fill="#C6F4DF">PERSONAL FINANCE · GHANA</text>
+  <path d="M107 132H210M181 156H217 Q223 156 223 163 V180 Q223 187 217 187H181 Q171 187 171 177V166Q171 156 181 156Z" fill="#CBDEFF" stroke="#CBDEFF" stroke-width="4"/>
+  <circle cx="186" cy="172" r="4" fill="#1559D6"/>
+  <text x="294" y="102" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="5" fill="#D7E9FF">PERSONAL FINANCE · GHANA</text>
   <text x="290" y="180" font-family="Arial,sans-serif" font-size="76" font-weight="700" fill="#fff">Budget Boss</text>
-  <text x="295" y="227" font-family="Arial,sans-serif" font-size="29" font-weight="400" fill="#E8F8F0">Your money, your rules.</text>
-  <rect x="295" y="251" width="73" height="5" rx="2.5" fill="#D4A843"/>
-  <rect x="379" y="251" width="33" height="5" rx="2.5" fill="#E8F8F0" opacity=".6"/>
+  <text x="295" y="227" font-family="Arial,sans-serif" font-size="29" font-weight="400" fill="#EAF1FF">Your money, your rules.</text>
+  <rect x="295" y="251" width="73" height="5" rx="2.5" fill="#CBDEFF"/>
+  <rect x="379" y="251" width="33" height="5" rx="2.5" fill="#EAF1FF" opacity=".6"/>
 </svg>

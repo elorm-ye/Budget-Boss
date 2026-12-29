@@ -8,7 +8,7 @@
 
 Track MoMo transactions, organise spending, set budgets and work towards savings goals in Ghana cedis (GH₵).
 
-[![Download Android APK](https://img.shields.io/badge/DOWNLOAD_ANDROID_APK-0A8754?style=for-the-badge&logo=android&logoColor=white)](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)
+[![Download Android APK](https://img.shields.io/badge/DOWNLOAD_ANDROID_APK-1559D6?style=for-the-badge&logo=android&logoColor=white)](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)
 
 [Release notes](https://github.com/elorm-ye/Budget-Boss/releases/latest) · [Download source ZIP](https://github.com/elorm-ye/Budget-Boss/archive/refs/heads/main.zip)
 
@@ -40,16 +40,18 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
   </tr>
 </table>
 
-<table align="center">
+<table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/goals.jpg" alt="Savings goals with progress bars and target amounts" width="254"></td>
-    <td width="50%"><img src="docs/screenshots/analytics.jpg" alt="Analytics showing cash flow and spending by category chart" width="254"></td>
+    <td width="50%"><img src="docs/screenshots/goals.jpg" alt="Savings goals with progress bars and target amounts" width="100%"></td>
+    <td width="50%"><img src="docs/screenshots/analytics.jpg" alt="Analytics showing cash flow and spending by category chart" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><b>Savings goals</b></td>
     <td align="center"><b>Analytics</b></td>
   </tr>
 </table>
+
+[View the dashboard in dark mode](docs/screenshots/dashboard-dark.jpg)
 
 <sub>Real Flutter screens captured at mobile size with fictional demonstration transactions, budgets and goals. No private SMS or financial data was used.</sub>
 
