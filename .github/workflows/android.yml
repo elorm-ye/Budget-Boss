@@ -73,6 +73,7 @@ jobs:
           EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          flags=()
           if [[ "$SIGN" == true ]]; then
             if [[ -n "$KEYSTORE_B64" && -n "$BUDGET_BOSS_STORE_PASSWORD" && -n "$BUDGET_BOSS_KEY_ALIAS" && -n "$BUDGET_BOSS_KEY_PASSWORD" && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]; then
               umask 077
@@ -85,18 +86,19 @@ jobs:
             fi
           else
             export BUDGET_BOSS_TEST_APK=1
+            flags+=(--dart-define=BUDGET_BOSS_SMOKE=true)
           fi
           echo "permanent=$SIGN" >> "$GITHUB_OUTPUT"
           unset KEYSTORE_B64
           flutter config --jdk-dir "$JAVA_HOME"
-          if flutter build apk --release --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
+          if flutter build apk --release "${flags[@]}" --build-number="$GITHUB_RUN_NUMBER" 2>&1 | tee "$RUNNER_TEMP/android-build.log"; then
             exit 0
           fi
           if ! grep -Eqi 'status code 429|Too Many Requests' "$RUNNER_TEMP/android-build.log"; then
             exit 1
           fi
           sleep 90
-          flutter build apk --release --build-number="$GITHUB_RUN_NUMBER"
+          flutter build apk --release "${flags[@]}" --build-number="$GITHUB_RUN_NUMBER"
       - name: Test native SIM subscription metadata
         working-directory: budget_boss/android
         run: ./gradlew :another_telephony:testDebugUnitTest

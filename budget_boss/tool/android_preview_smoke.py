@@ -32,7 +32,19 @@ def find(label, *, tap=False, seconds=45):
         except (subprocess.CalledProcessError, ET.ParseError, ValueError):
             pass
         time.sleep(1)
-    raise RuntimeError("Screen did not show: " + label)
+    # Expose only hard-coded labels and stage codes on this synthetic emulator.
+    # Never print UI dumps, exception bodies, message text or database arguments.
+    log = adb("logcat", "-d", "-s", "flutter:I")
+    stages = re.findall(r'Vault status (directory|envelope|migration|connection|ready|registration|platform|argument|filesystem|configure|cipher|schema)\b', log)
+    print("Storage stages:", stages, flush=True)
+    try:
+        tree = ET.tostring(screen(), encoding="unicode")
+        for marker in ("Could not load your local records", "All Wallets", "Welcome to", "Enter PIN", "Too many attempts", "Settings", "Retry"):
+            if marker in tree:
+                print("Visible control:", marker, flush=True)
+    except (subprocess.CalledProcessError, ET.ParseError):
+        pass
+    raise RuntimeError("Screen did not show: " + str(label))
 
 def enter_pin(pin):
     # Match the entire numeric key and keep the temporary PIN out of CI output.

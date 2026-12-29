@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
@@ -6,10 +7,18 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqlite3/open.dart';
 import 'package:sqlite3/sqlite3.dart' as native;
 
+void _trace(String stage) {
+  if (const bool.fromEnvironment('BUDGET_BOSS_SMOKE')) {
+    debugPrint('Vault status $stage');
+  }
+}
+
+DynamicLibrary _cipherLibrary() => DynamicLibrary.open('libsqlcipher.so');
+
 void loadCipher() {
   open.overrideFor(
     OperatingSystem.android,
-    () => DynamicLibrary.open('libsqlcipher.so'),
+    _cipherLibrary,
   );
 }
 
@@ -119,10 +128,12 @@ Future<Database> openWallet(
   if (!Platform.isAndroid) {
     return openDatabase(path, version: 4, onCreate: create, onUpgrade: upgrade);
   }
+  var stage = 'directory';
   try {
     final file = File(path);
     await file.parent.create(recursive: true);
     final provision = !await file.exists() || _plain(file);
+    stage = 'envelope';
     final bytes = await const MethodChannel(
       'budget_boss/vault',
     ).invokeMethod<Uint8List>('open', provision);
@@ -131,14 +142,24 @@ Future<Database> openWallet(
     }
     final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     bytes.fillRange(0, bytes.length, 0);
-    if (provision) {
+    stage = 'migration';
+    if (provision && await file.exists()) {
       await Isolate.run(() {
         loadCipher();
         migrateToCipher(path, hex);
       });
     }
-    return await openCipherWallet(path, hex, create, upgrade);
-  } catch (_) {
+    stage = 'connection';
+    final db = await openCipherWallet(path, hex, create, upgrade);
+    _trace('ready');
+    return db;
+  } catch (error) {
+    // Only fixed stage labels, never native messages or SQL arguments.
+    _trace(stage);
+    if (error is MissingPluginException) _trace('registration');
+    if (error is PlatformException) _trace('platform');
+    if (error is ArgumentError) _trace('argument');
+    if (error is FileSystemException) _trace('filesystem');
     // SQL errors can include statements, including a key pragma.
     throw StateError('Unable to open secure storage');
   }
@@ -157,6 +178,7 @@ Future<Database> openCipherWallet(
       version: 4,
       singleInstance: false,
       onConfigure: (db) async {
+        _trace('configure');
         try {
           await db.execute('PRAGMA key=${_literal(hex)}');
         } catch (_) {
@@ -166,10 +188,14 @@ Future<Database> openCipherWallet(
         if ((await db.rawQuery('PRAGMA cipher_version')).isEmpty) {
           throw StateError('SQLCipher unavailable');
         }
+        _trace('cipher');
         await db.execute('PRAGMA busy_timeout=10000');
         await db.rawQuery('SELECT count(*) FROM sqlite_master');
       },
-      onCreate: create,
+      onCreate: (db, version) async {
+        _trace('schema');
+        await create(db, version);
+      },
       onUpgrade: upgrade,
     ),
   );
