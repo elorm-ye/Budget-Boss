@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Budget Boss — Your money, your rules" width="100%">
+<img src="docs/material-3/banner.svg" alt="Budget Boss — Your money, your rules" width="100%">
 
 # Budget Boss
 
@@ -29,9 +29,9 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/dashboard.jpg" alt="Budget Boss dashboard with balance, income, expenses, quick actions and budgets" width="100%"></td>
-    <td width="33%"><img src="docs/screenshots/transactions.jpg" alt="Transactions and search filters" width="100%"></td>
-    <td width="33%"><img src="docs/screenshots/budgets.jpg" alt="Category budget cards with spending progress" width="100%"></td>
+    <td width="33%"><img src="docs/material-3/screenshots/dashboard.jpg" alt="Budget Boss dashboard with balance, income, expenses, quick actions and budgets" width="100%"></td>
+    <td width="33%"><img src="docs/material-3/screenshots/transactions.jpg" alt="Transactions and search filters" width="100%"></td>
+    <td width="33%"><img src="docs/material-3/screenshots/budgets.jpg" alt="Category budget cards with spending progress" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><b>Dashboard</b></td>
@@ -42,8 +42,8 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/goals.jpg" alt="Savings goals with progress bars and target amounts" width="100%"></td>
-    <td width="50%"><img src="docs/screenshots/analytics.jpg" alt="Analytics showing cash flow and spending by category chart" width="100%"></td>
+    <td width="50%"><img src="docs/material-3/screenshots/goals.jpg" alt="Savings goals with progress bars and target amounts" width="100%"></td>
+    <td width="50%"><img src="docs/material-3/screenshots/analytics.jpg" alt="Analytics showing cash flow and spending by category chart" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><b>Savings goals</b></td>
@@ -51,7 +51,7 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
   </tr>
 </table>
 
-[View the dashboard in dark mode](docs/screenshots/dashboard-dark.jpg)
+[View the dashboard in dark mode](docs/material-3/screenshots/dashboard-dark.jpg)
 
 <sub>Real Flutter screens captured at mobile size with fictional demonstration transactions, budgets and goals. No private SMS or financial data was used.</sub>
 
