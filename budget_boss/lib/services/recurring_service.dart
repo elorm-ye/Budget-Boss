@@ -208,7 +208,7 @@ class RecurringService {
   }
 
   RecurringResolution _resolution(
-    RecurringTemplate template, Map<String, Object?> row, {Transaction? transaction},
+    RecurringTemplate template, Map<String, Object?> row, {Transaction? transaction,}
   ) {
     final occurrence = RecurringOccurrence(
       template, recurringDateFromKey(row['dueDate'] as String),
@@ -346,7 +346,7 @@ class RecurringService {
   }
 
   Future<RecurringResolution> match(
-    RecurringOccurrence occurrence, String transactionId, {DateTime? now},
+    RecurringOccurrence occurrence, String transactionId, {DateTime? now,}
   ) async {
     final db = await _open();
     return db.transaction((tx) async {
