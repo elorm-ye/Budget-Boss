@@ -38,7 +38,7 @@ class _RecurringSummaryCardState extends State<RecurringSummaryCard>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      setState(() => _schedule = _service.summary());
+      setState(() { _schedule = _service.summary(); });
     }
   }
 
@@ -52,7 +52,7 @@ class _RecurringSummaryCardState extends State<RecurringSummaryCard>
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const RecurringScreen()),
     );
-    if (mounted) setState(() => _schedule = _service.summary());
+    if (mounted) setState(() { _schedule = _service.summary(); });
   }
 
   @override
