@@ -46,7 +46,7 @@ class _RecurringScreenState extends State<RecurringScreen>
     if (state == AppLifecycleState.resumed && mounted) _reload();
   }
 
-  void _reload() => setState(() => _schedule = _service.schedule());
+  void _reload() => setState(() { _schedule = _service.schedule(); });
 
   void _message(String text) {
     if (!mounted) return;
