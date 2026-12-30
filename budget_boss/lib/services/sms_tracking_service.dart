@@ -71,6 +71,7 @@ Future<void> _recordBackgroundMessage(SmsMessage message) async {
     rawSms: parsed.rawSms,
     smsSubscriptionId: normalizeSmsSubscriptionId(message.subscriptionId),
     categoryConfidence: confidence,
+    feeAmount: parsed.feeAmount,
   );
 
   // A source change while the background engine was parsing must not widen it.

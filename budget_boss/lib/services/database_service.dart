@@ -6,6 +6,8 @@ import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
 import '../models/transaction.dart';
 import '../models/wallet.dart';
+import '../models/custom_account.dart';
+import '../models/reconciliation.dart';
 import '../models/budget.dart';
 import '../models/savings_goal.dart';
 import '../models/category.dart';
@@ -45,6 +47,9 @@ class DatabaseService {
           await db.execute('ALTER TABLE transactions ADD COLUMN assignedWalletId TEXT');
         }
         if (oldVersion < 4) await _createBalanceSnapshots(db);
+        if (oldVersion < 5) {
+          await upgradeFinanceSchema(db);
+        }
       },
     );
   }
@@ -80,6 +85,11 @@ class DatabaseService {
         categoryConfidence REAL DEFAULT 0.0,
         receiptPath TEXT,
         tags TEXT,
+        kind INTEGER NOT NULL DEFAULT 0,
+        feeAmount REAL NOT NULL DEFAULT 0,
+        linkedTransactionId TEXT,
+        impactCategoryId TEXT,
+        impactMerchant TEXT,
         FOREIGN KEY (categoryId) REFERENCES categories(id)
       )
     ''');
@@ -121,7 +131,66 @@ class DatabaseService {
 
 
     await _createBalanceSnapshots(db);
+    await _createFinanceTables(db);
     await _seedCategories(db);
+  }
+
+  /// v4 -> v5 is additive. All previous transactions remain ordinary with zero fees.
+  /// Public for migration regression tests.
+  static Future<void> upgradeFinanceSchema(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE transactions ADD COLUMN kind INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE transactions ADD COLUMN feeAmount REAL NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE transactions ADD COLUMN linkedTransactionId TEXT');
+    await db.execute('ALTER TABLE transactions ADD COLUMN impactCategoryId TEXT');
+    await db.execute('ALTER TABLE transactions ADD COLUMN impactMerchant TEXT');
+    await _createFinanceTables(db);
+  }
+
+  static Future<void> _createFinanceTables(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS custom_accounts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type INTEGER NOT NULL,
+        openingPesewas INTEGER NOT NULL,
+        archived INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_transactions_link ON transactions(linkedTransactionId)');
+    await db.insert('categories', {
+      'id': Transaction.feeCategoryId, 'name': 'Fees', 'icon': 'account_balance_wallet',
+      'color': 0xFF64748B, 'isCustom': 0, 'keywords': '',
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  Future<List<CustomAccount>> getCustomAccounts() async {
+    final db = await database;
+    return (await db.query('custom_accounts', orderBy: 'archived, name COLLATE NOCASE'))
+      .map(CustomAccount.fromMap).toList();
+  }
+
+  Future<void> saveCustomAccount(CustomAccount account) async {
+    if (account.id.isEmpty || account.id.contains(':') || account.name.trim().isEmpty ||
+        account.name.length > 80 || account.openingPesewas.abs() > 9000000000000) {
+      throw ArgumentError('Invalid account');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      final existing = await txn.query('custom_accounts', where: 'id = ?', whereArgs: [account.id]);
+      if (existing.isEmpty) {
+        await txn.insert('custom_accounts', account.toMap());
+      } else {
+        await txn.update('custom_accounts', account.toMap(), where: 'id = ?', whereArgs: [account.id]);
+      }
+    });
+  }
+
+  static Future<void> _validateCustomWallet(DatabaseExecutor txn, String? assignedWalletId) async {
+    final key = WalletKey.fromId(assignedWalletId);
+    if (key?.isCustom != true) return;
+    final rows = await txn.query('custom_accounts', where: 'id = ? AND archived = 0',
+      whereArgs: [key!.customAccountId]);
+    if (rows.isEmpty) throw StateError('Choose an active account');
   }
 
   Future<void> _createBalanceSnapshots(Database db) async {
@@ -222,10 +291,32 @@ class DatabaseService {
 
   /// Insert once and update budget totals in the same SQLite transaction.
   /// Distinct payments with the same wording at different times are retained.
+  static void _validateTransaction(Transaction transaction) {
+    if (!TransferCandidate.isMoney(transaction.amount)) throw ArgumentError('Amount must be at least one pesewa');
+    if (!TransferCandidate.isMoney(transaction.feeAmount, allowZero: true) ||
+        (transaction.isCredit || transaction.kind == TransactionKind.fee) && transaction.feeAmount != 0.0 ||
+        transaction.kind == TransactionKind.fee && !transaction.isDebit) {
+      throw ArgumentError('Invalid transaction fee');
+    }
+  }
+
   Future<bool> insertTransaction(Transaction transaction) async {
-    _requirePositive(transaction.amount);
     final db = await database;
-    return db.transaction((txn) async {
+    return db.transaction((txn) => insertTransactionInExecutor(txn, transaction));
+  }
+
+  /// Used by recurring payments to commit its occurrence and posted record
+  /// atomically in the same encrypted SQLite transaction.
+  Future<bool> insertTransactionInExecutor(DatabaseExecutor txn, Transaction transaction) async {
+    _validateTransaction(transaction);
+    if (transaction.linkedTransactionId != null || transaction.isAdjustment ||
+        transaction.kind == TransactionKind.transfer ||
+        transaction.impactCategoryId != null || transaction.impactMerchant != null) {
+      throw StateError('Reconcile an existing transaction instead');
+    }
+    if (transaction.isManual) {
+      await _validateCustomWallet(txn, transaction.assignedWalletId);
+    }
       final rawSms = transaction.rawSms;
       if (rawSms != null) {
         final date = transaction.date;
@@ -254,7 +345,6 @@ class DatabaseService {
       await txn.insert('transactions', _stored(transaction));
       await _recalculate(txn);
       return true;
-    });
   }
 
   Future<void> insertTransactions(List<Transaction> transactions) async {
@@ -315,12 +405,52 @@ class DatabaseService {
     return Transaction.fromMap(maps.first);
   }
 
+  static Future<Transaction?> _byId(DatabaseExecutor txn, String id) async {
+    final rows = await txn.query('transactions', where: 'id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : Transaction.fromMap(rows.single);
+  }
+
+  static Future<bool> _hasLinks(DatabaseExecutor txn, Transaction t) async =>
+    t.linkedTransactionId != null || (await txn.query('transactions',
+      columns: ['id'], where: 'linkedTransactionId = ?', whereArgs: [t.id], limit: 1)).isNotEmpty;
+
+  static const _cleared = <String,dynamic>{
+    'kind': 0, 'linkedTransactionId': null, 'impactCategoryId': null, 'impactMerchant': null,
+  };
+
+  static Future<void> _unlink(DatabaseExecutor txn, String id) async {
+    // A transfer's opposite leg points back; an original payment may have many
+    // refunds. A refund alone points at its original, which remains unchanged.
+    await txn.update('transactions', _cleared, where: 'id = ? OR linkedTransactionId = ?',
+      whereArgs: [id, id]);
+  }
+
   Future<void> updateTransaction(Transaction transaction) async {
-    _requirePositive(transaction.amount);
+    _validateTransaction(transaction);
     final db = await database;
     await db.transaction((txn) async {
-      await txn.update('transactions', _stored(transaction),
-          where: 'id = ?', whereArgs: [transaction.id]);
+      final old = await _byId(txn, transaction.id);
+      if (old == null) throw StateError('Transaction no longer exists');
+      if (old.kind != transaction.kind || old.linkedTransactionId != transaction.linkedTransactionId ||
+          old.impactCategoryId != transaction.impactCategoryId || old.impactMerchant != transaction.impactMerchant) {
+        throw StateError('Use reconciliation to change transaction kind');
+      }
+      if (old.isManual != transaction.isManual || old.provider != transaction.provider ||
+          old.smsSubscriptionId != transaction.smsSubscriptionId) {
+        throw StateError('Original wallet and SMS provenance cannot change');
+      }
+      final changedFinancial = old.amount != transaction.amount || old.type != transaction.type ||
+        old.feeAmount != transaction.feeAmount || old.date != transaction.date ||
+        old.categoryId != transaction.categoryId || old.merchant != transaction.merchant ||
+        WalletKey.forTransaction(old) != WalletKey.forTransaction(transaction);
+      if (changedFinancial && await _hasLinks(txn, old)) {
+        throw StateError('Unlink the reconciliation before changing its details');
+      }
+      if (old.assignedWalletId != transaction.assignedWalletId) {
+        if (!old.isManual) throw StateError('Imported wallet cannot be reassigned');
+        await _validateCustomWallet(txn, transaction.assignedWalletId);
+      }
+      await txn.update('transactions', _stored(transaction), where: 'id = ?', whereArgs: [transaction.id]);
       await _recalculate(txn);
     });
   }
@@ -328,7 +458,106 @@ class DatabaseService {
   Future<void> deleteTransaction(String id) async {
     final db = await database;
     await db.transaction((txn) async {
+      await _unlink(txn, id);
       await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
+      await _recalculate(txn);
+    });
+  }
+
+  /// Explicit confirmation is required by UI. Re-read both records inside the
+  /// transaction, so a suggestion stale after import/edit cannot corrupt totals.
+  Future<void> linkTransfer(String firstId, String secondId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final first = await _byId(txn, firstId), second = await _byId(txn, secondId);
+      if (first == null || second == null) throw StateError('Transfer no longer available');
+      final debit = first.isDebit ? first : second;
+      final credit = first.isCredit ? first : second;
+      if (!TransferCandidate.eligible(debit, credit) || await _hasLinks(txn, debit) || await _hasLinks(txn, credit)) {
+        throw StateError('Transfer records must be unmatched opposite movements of the same amount in different accounts');
+      }
+      for (final (a,b) in [(debit,credit),(credit,debit)]) {
+        await txn.update('transactions', {
+          'kind': TransactionKind.transfer.index, 'linkedTransactionId': b.id,
+        }, where: 'id = ?', whereArgs: [a.id]);
+      }
+      await _recalculate(txn);
+    });
+  }
+
+  Future<void> createTransfer({
+    required WalletKey from, required WalletKey to, required double amount,
+    required String categoryId, required DateTime date, double fee = 0.0,
+  }) async {
+    if (!from.isCustom || !to.isCustom || !TransferCandidate.distinctWallets(from, to)) throw ArgumentError('Choose two different managed accounts');
+    final firstId = generateId(), secondId = generateId();
+    final debit = Transaction(id: firstId, amount: amount, type: TransactionType.debit,
+      categoryId: categoryId, merchant: 'Own-account transfer', date: date, isManual: true,
+      assignedWalletId: from.id, kind: TransactionKind.transfer, linkedTransactionId: secondId,
+      feeAmount: fee);
+    final credit = Transaction(id: secondId, amount: amount, type: TransactionType.credit,
+      categoryId: categoryId, merchant: 'Own-account transfer', date: date, isManual: true,
+      assignedWalletId: to.id, kind: TransactionKind.transfer, linkedTransactionId: firstId);
+    _validateTransaction(debit);
+    _validateTransaction(credit);
+    final db = await database;
+    await db.transaction((txn) async {
+      await _validateCustomWallet(txn, from.id);
+      await _validateCustomWallet(txn, to.id);
+      await txn.insert('transactions', _stored(debit));
+      await txn.insert('transactions', _stored(credit));
+      await _recalculate(txn);
+    });
+  }
+
+  Future<void> clearReconciliation(String id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _unlink(txn, id);
+      await _recalculate(txn);
+    });
+  }
+
+  /// Fee and pending affect reporting only; receipt amount/direction is unchanged.
+  Future<void> classifyTransaction(String id, TransactionKind kind, {String? originalId}) async {
+    if (kind == TransactionKind.transfer) throw StateError('Link two transfer records');
+    final db = await database;
+    await db.transaction((txn) async {
+      final entry = await _byId(txn, id);
+      if (entry == null) throw StateError('Transaction no longer exists');
+      if (await _hasLinks(txn, entry)) {
+        throw StateError('Unlink this transaction before reclassifying it');
+      }
+      final changes = <String,dynamic>{
+        ..._cleared, 'kind': kind.index,
+      };
+      if (kind == TransactionKind.fee && (!entry.isDebit || entry.feeAmount != 0)) {
+        throw StateError('A fee record must be an expense without a separate fee amount');
+      }
+      if (kind == TransactionKind.refund || kind == TransactionKind.reversal) {
+        final original = originalId == null ? null : await _byId(txn, originalId);
+        if (original == null || original.id == entry.id ||
+            (original.kind != TransactionKind.ordinary && original.kind != TransactionKind.fee) ||
+            !TransferCandidate.isMoney(entry.amount) || !TransferCandidate.isMoney(original.amount) ||
+            original.linkedTransactionId != null || original.type == entry.type ||
+            (kind == TransactionKind.refund && !entry.isCredit) ||
+            original.date.isAfter(entry.date) ||
+            WalletKey.forTransaction(original) != WalletKey.forTransaction(entry)) {
+          throw StateError('Choose an earlier opposite transaction in the same wallet');
+        }
+        final existing = await txn.query('transactions', columns: ['amount'],
+          where: 'linkedTransactionId = ? AND kind IN (?, ?)',
+          whereArgs: [original.id, TransactionKind.refund.index, TransactionKind.reversal.index]);
+        final total = existing.fold<int>((entry.amount * 100).round(),
+          (sum, row) => sum + ((row['amount'] as num) * 100).round());
+        if (total > (original.amount * 100).round()) throw StateError('Adjustment exceeds the original amount');
+        changes.addAll({
+          'linkedTransactionId': original.id,
+          'impactCategoryId': original.reportCategoryId,
+          'impactMerchant': original.merchant,
+        });
+      }
+      await txn.update('transactions', changes, where: 'id = ?', whereArgs: [id]);
       await _recalculate(txn);
     });
   }
@@ -339,9 +568,17 @@ class DatabaseService {
     return Sqflite.firstIntValue(result) ?? 0;
   }
 
+  // These SQL expressions mirror Transaction.incomeImpact / expenseImpact.
+  static const _adjustments = 'kind IN (3, 4)';
+  static const _incomeImpact = 'CASE WHEN $_adjustments AND type = 1 THEN -amount WHEN kind = 0 AND type = 0 THEN amount ELSE 0 END';
+  static const _principalExpenseImpact = 'CASE WHEN $_adjustments AND type = 0 THEN -amount WHEN kind IN (0, 2) AND type = 1 THEN amount ELSE 0 END';
+  static const _feeImpact = 'CASE WHEN kind <> 5 AND type = 1 THEN feeAmount ELSE 0 END';
+  static const _expenseImpact = '($_principalExpenseImpact) + ($_feeImpact)';
+  static const _reportCategory = "CASE WHEN kind = 2 THEN '${Transaction.feeCategoryId}' ELSE COALESCE(impactCategoryId, categoryId) END";
+
   Future<double> getTotalSpending({DateTime? startDate, DateTime? endDate}) async {
     final db = await database;
-    String where = 'type = ${TransactionType.debit.index}';
+    String where = '($_expenseImpact) <> 0';
     List<dynamic> args = [];
 
     if (startDate != null) {
@@ -354,7 +591,7 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      'SELECT COALESCE(ROUND(SUM(amount), 2), 0) as total FROM transactions WHERE $where',
+      'SELECT COALESCE(ROUND(SUM($_expenseImpact), 2), 0) as total FROM transactions WHERE $where',
       args,
     );
     return (result.first['total'] as num).toDouble();
@@ -362,7 +599,7 @@ class DatabaseService {
 
   Future<double> getTotalIncome({DateTime? startDate, DateTime? endDate}) async {
     final db = await database;
-    String where = 'type = ${TransactionType.credit.index}';
+    String where = '($_incomeImpact) <> 0';
     List<dynamic> args = [];
 
     if (startDate != null) {
@@ -375,7 +612,7 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      'SELECT COALESCE(ROUND(SUM(amount), 2), 0) as total FROM transactions WHERE $where',
+      'SELECT COALESCE(ROUND(SUM($_incomeImpact), 2), 0) as total FROM transactions WHERE $where',
       args,
     );
     return (result.first['total'] as num).toDouble();
@@ -386,7 +623,7 @@ class DatabaseService {
     DateTime? endDate,
   }) async {
     final db = await database;
-    String where = 'type = ${TransactionType.debit.index}';
+    String where = '($_expenseImpact) <> 0';
     List<dynamic> args = [];
 
     if (startDate != null) {
@@ -399,8 +636,15 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      '''SELECT categoryId, ROUND(SUM(amount), 2) as total
-         FROM transactions WHERE $where
+      '''WITH selected AS (
+           SELECT $_reportCategory AS cat, $_principalExpenseImpact AS principal, $_feeImpact AS fee
+             FROM transactions WHERE $where
+         ), split AS (
+           SELECT cat AS categoryId, principal AS amount FROM selected WHERE principal <> 0
+           UNION ALL
+           SELECT '${Transaction.feeCategoryId}' AS categoryId, fee AS amount FROM selected WHERE fee <> 0
+         )
+         SELECT categoryId, ROUND(SUM(amount), 2) AS total FROM split
          GROUP BY categoryId ORDER BY total DESC''',
       args,
     );
@@ -419,9 +663,9 @@ class DatabaseService {
   }) async {
     final db = await database;
     final result = await db.rawQuery(
-      '''SELECT DATE(date) as day, ROUND(SUM(amount), 2) as total
+      '''SELECT DATE(date) as day, ROUND(SUM($_expenseImpact), 2) as total
          FROM transactions
-         WHERE type = ${TransactionType.debit.index}
+         WHERE ($_expenseImpact) <> 0
            AND date >= ? AND date <= ?
          GROUP BY DATE(date) ORDER BY day ASC''',
       [startDate.toIso8601String(), endDate.toIso8601String()],
@@ -435,7 +679,7 @@ class DatabaseService {
     DateTime? endDate,
   }) async {
     final db = await database;
-    String where = 'type = ${TransactionType.debit.index}';
+    String where = '($_expenseImpact) <> 0';
     List<dynamic> args = [];
 
     if (startDate != null) {
@@ -448,9 +692,9 @@ class DatabaseService {
     }
 
     final result = await db.rawQuery(
-      '''SELECT merchant, ROUND(SUM(amount), 2) as total, COUNT(*) as count
+      '''SELECT COALESCE(impactMerchant, merchant) AS merchant, ROUND(SUM($_expenseImpact), 2) as total, SUM(CASE WHEN ($_expenseImpact) > 0 THEN 1 ELSE 0 END) as count
          FROM transactions WHERE $where
-         GROUP BY merchant ORDER BY total DESC LIMIT ?''',
+         GROUP BY COALESCE(impactMerchant, merchant) HAVING SUM($_expenseImpact) > 0 ORDER BY total DESC LIMIT ?''',
       [...args, limit],
     );
     return result;
@@ -459,7 +703,7 @@ class DatabaseService {
   Future<double?> getLastKnownBalance() async {
     final db = await database;
     final result = await db.rawQuery(
-      'SELECT balance FROM transactions WHERE balance IS NOT NULL ORDER BY date DESC LIMIT 1',
+      'SELECT balance FROM transactions WHERE balance IS NOT NULL AND kind <> 5 ORDER BY date DESC LIMIT 1',
     );
     if (result.isEmpty) return null;
     return (result.first['balance'] as num?)?.toDouble();
@@ -509,14 +753,15 @@ class DatabaseService {
     await db.rawUpdate("""
       UPDATE budgets
       SET spent = COALESCE((
-        SELECT ROUND(SUM(transactions.amount), 2)
+        SELECT ROUND(SUM(
+          (CASE WHEN ($_reportCategory) = budgets.categoryId THEN $_principalExpenseImpact ELSE 0 END) +
+          (CASE WHEN budgets.categoryId = '${Transaction.feeCategoryId}' THEN $_feeImpact ELSE 0 END)
+        ), 2)
         FROM transactions
-        WHERE transactions.categoryId = budgets.categoryId
-          AND transactions.type = ?
-          AND transactions.date >= budgets.startDate
+        WHERE transactions.date >= budgets.startDate
           AND transactions.date <= budgets.endDate
       ), 0)
-      """, [TransactionType.debit.index]);
+      """);
   }
 
   Future<void> insertSavingsGoal(SavingsGoal goal) async {
@@ -558,7 +803,8 @@ class DatabaseService {
   String generateId() => _uuid.v4();
 
   Future<void> close() async {
-    final db = await database;
+    final db = _database ?? await _opening;
+    if (db == null) return;
     await db.close();
     _database = null;
   }

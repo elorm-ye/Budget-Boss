@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/transaction.dart';
 import '../models/wallet.dart';
+import '../models/custom_account.dart';
+import '../models/reconciliation.dart';
 import '../models/budget.dart';
 import '../models/savings_goal.dart';
 import '../models/category.dart';
@@ -23,6 +25,7 @@ class AppProvider extends ChangeNotifier {
   List<Transaction> _transactions = [];
   List<SmsSimOption> _activeWalletSims = [];
   List<WalletBalanceSnapshot> _balanceSnapshots = [];
+  List<CustomAccount> _customAccounts = [];
   WalletKey? _selectedWallet;
   List<Transaction> _recentTransactions = [];
   List<Budget> _budgets = [];
@@ -47,7 +50,15 @@ class AppProvider extends ChangeNotifier {
 
   List<Transaction> get transactions => _transactions;
   List<Transaction> get recentTransactions => _recentTransactions;
-  WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims, balanceSnapshots: _balanceSnapshots);
+  List<CustomAccount> get customAccounts => List.unmodifiable(_customAccounts);
+  WalletOverview get walletOverview => WalletOverview(transactions, activeSims: _activeWalletSims,
+    balanceSnapshots: _balanceSnapshots, customAccounts: _customAccounts);
+  List<TransferCandidate> get transferSuggestions {
+    final overview = walletOverview;
+    final referenced = transactions.map((t) => t.linkedTransactionId).whereType<String>().toSet();
+    return TransferCandidate.suggest(transactions.where((t) => !referenced.contains(t.id)))
+      .where((pair) => overview.keyForTransaction(pair.debit) != overview.keyForTransaction(pair.credit)).toList();
+  }
   WalletKey? get selectedWallet {
     final selected = _selectedWallet;
     if (selected == null) return null;
@@ -132,6 +143,7 @@ class AppProvider extends ChangeNotifier {
 
     _transactions = await _db.getTransactions();
     _balanceSnapshots = await _db.getBalanceSnapshots();
+    _customAccounts = await _db.getCustomAccounts();
     try { _activeWalletSims = await SmsSourceService.instance.activeSubscriptions(); } catch (_) { _activeWalletSims = []; }
     _selectedWallet = selectedWallet;
     _recentTransactions = _transactions.take(10).toList();
@@ -171,16 +183,68 @@ class AppProvider extends ChangeNotifier {
     required String categoryId, required String merchant,
     String? notes,
     WalletKey? wallet,
+    DateTime? date,
+    double feeAmount = 0.0,
+    TransactionKind kind = TransactionKind.ordinary,
   }) async {
-    if (wallet != null && wallet != WalletKey.unassigned && !walletOverview.keys.contains(walletOverview.canonicalKey(wallet))) {
+    if (wallet != null && wallet != WalletKey.unassigned && !walletOverview.assignableKeys.contains(walletOverview.canonicalKey(wallet))) {
       throw ArgumentError("Choose an existing wallet");
     }
     final t = Transaction(
       id: _db.generateId(), amount: amount, type: type,
       categoryId: categoryId, merchant: merchant,
-      date: DateTime.now(), isManual: true, notes: notes, assignedWalletId: wallet?.id,
+      date: date ?? DateTime.now(), isManual: true, notes: notes, assignedWalletId: wallet?.id,
+      feeAmount: feeAmount, kind: kind,
     );
     await addTransaction(t);
+  }
+
+  Future<void> saveCustomAccount({
+    CustomAccount? existing, required String name, required CustomAccountType type,
+    required int openingPesewas,
+  }) async {
+    await _db.saveCustomAccount(CustomAccount(
+      id: existing?.id ?? _db.generateId(), name: name.trim(), type: type,
+      openingPesewas: openingPesewas, archived: existing?.archived ?? false,
+    ));
+    await refreshDashboard();
+  }
+
+  Future<void> archiveCustomAccount(CustomAccount account, bool archived) async {
+    await _db.saveCustomAccount(account.copyWith(archived: archived));
+    await refreshDashboard();
+  }
+
+  Future<void> assignManualWallet(Transaction record, WalletKey key) async {
+    if (!record.isManual || (key != WalletKey.unassigned &&
+      !walletOverview.assignableKeys.contains(walletOverview.canonicalKey(key)))) {
+      throw StateError('Choose an active account for a manual entry');
+    }
+    await updateTransaction(record.copyWith(assignedWalletId: key.id));
+  }
+
+  Future<void> linkTransfer(String first, String second) async {
+    await _db.linkTransfer(first, second);
+    await refreshDashboard();
+  }
+
+  Future<void> createTransfer(WalletKey from, WalletKey to, double amount, double fee, DateTime date) async {
+    final wallets = walletOverview.assignableKeys;
+    if (!wallets.contains(from) || !wallets.contains(to)) throw StateError('Choose active accounts');
+    final category = categories.where((c) => c.id == 'cat_9').firstOrNull ?? categories.first;
+    await _db.createTransfer(from: from, to: to, amount: amount, fee: fee, date: date,
+      categoryId: category.id);
+    await refreshDashboard();
+  }
+
+  Future<void> clearReconciliation(String id) async {
+    await _db.clearReconciliation(id);
+    await refreshDashboard();
+  }
+
+  Future<void> classifyTransaction(String id, TransactionKind kind, {String? originalId}) async {
+    await _db.classifyTransaction(id, kind, originalId: originalId);
+    await refreshDashboard();
   }
 
   Future<void> updateTransaction(Transaction transaction) async {
@@ -223,6 +287,7 @@ class AppProvider extends ChangeNotifier {
       rawSms: parsed.rawSms,
       smsSubscriptionId: normalizeSmsSubscriptionId(subscriptionId),
       categoryConfidence: confidence,
+      feeAmount: parsed.feeAmount,
     );
 
     return await addTransaction(transaction, refresh: refresh) ? transaction : null;

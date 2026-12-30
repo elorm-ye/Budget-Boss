@@ -13,6 +13,9 @@ import 'app_updates_screen.dart';
 import '../../services/security_service.dart';
 import '../../services/export_service.dart';
 import '../security/lock_screen.dart';
+import '../accounts/accounts_screen.dart';
+import '../transactions/reconciliation_screen.dart';
+import '../recurring/recurring_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -391,6 +394,39 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             ),
 
             
+            SliverToBoxAdapter(
+              child: SectionHeader(title: 'Money management'),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.account_balance_wallet_rounded,
+                title: 'Custom accounts',
+                subtitle: 'Cash, bank, debt and business balances',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AccountsScreen()),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.compare_arrows_rounded,
+                title: 'Transaction reconciliation',
+                subtitle: 'Review transfers, fees and adjustments',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const ReconciliationScreen()),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: _SettingsTile(
+                icon: Icons.event_repeat_rounded,
+                title: 'Recurring payments',
+                subtitle: 'Bills, subscriptions and regular income',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const RecurringScreen()),
+                ),
+              ),
+            ),
             SliverToBoxAdapter(
               child: SectionHeader(title: 'About'),
             ),

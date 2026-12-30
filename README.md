@@ -6,7 +6,7 @@
 
 **Personal finance for Ghanaian Mobile Money users.**
 
-Track MoMo transactions, organise spending, set budgets and work towards savings goals in Ghana cedis (GH₵).
+Track MoMo transactions and custom accounts, reconcile transfers, plan recurring bills, set budgets and work towards savings goals in Ghana cedis (GH₵).
 
 [![Download Android APK](https://img.shields.io/badge/DOWNLOAD_ANDROID_APK-1559D6?style=for-the-badge&logo=android&logoColor=white)](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)
 
@@ -61,12 +61,15 @@ Budget Boss is an Android-first finance tracker built around the Ghanaian Mobile
 | --- | --- |
 | **MoMo tracking** | Import historical messages and listen for new SMS from recognised MTN MoMo, Vodafone/VodaCash/Telecel Cash and AirtelTigo/AT Money sender IDs. |
 | **Separate wallets** | Switch between All Wallets and each MTN, Telecel or AT SIM profile on Home, Activity and Analytics. Reported balances are SMS snapshots; unknown SIM and cash are excluded from combined balances. Manual entries can be assigned to a wallet; budgets and goals remain global. |
+| **Custom accounts** | Add cash, bank, debt or business accounts, set opening balances, assign manual records, and archive accounts without deleting history. Custom account balances are ledger estimates, distinct from provider-reported MoMo snapshots. |
+| **Reconciliation** | Review proposed transfers between owned accounts, confirm linked records, classify fees and reconcile refunds or reversals. Internal transfers and pending items are not income or spending; explicitly itemised receipt fees remain expenses. |
+| **Recurring payments** | Plan bills, subscriptions and regular income; see due and upcoming occurrences and confirm actual payments or match an existing transaction without counting the same payment twice. |
 | **SIM selection** | On dual-SIM phones, choose a specific active SIM or all SIMs. The app uses Android subscription IDs, never assumes the carrier name identifies a SIM. |
 | **Dashboard** | Review the latest recorded balance, monthly income and expenses, budgets and recent transactions. |
 | **Transaction history** | Add manual entries, automatically categorise recognised messages, and search or filter records. |
 | **Budgets** | Set weekly or monthly category limits and monitor spending progress. |
 | **Savings goals** | Choose a target amount, contribute manually and track progress towards a deadline. |
-| **Analytics** | Review cash flow, category spending, top merchants and rule-based insights. |
+| **Analytics** | Review net cash flow, category spending, top merchants, month-to-month comparisons, savings rate, estimated month-end spending and budget pacing. |
 | **Preferences** | Light/dark themes, notification settings, PIN and biometric lock options. |
 | **Export** | Share transactions as CSV or PDF. |
 
@@ -76,13 +79,13 @@ MoMo parsing is rule-based and may not recognise every provider message format. 
 
 ### Install on Android
 
-1. Tap **[Download Android APK](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)** on an Android 8.0+ phone (about 58 MB).
+1. Tap **[Download Android APK](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk)** on an Android 8.0+ phone.
 2. Open the downloaded APK. If Android asks, allow installation from your browser or file manager for this download.
 3. Open Budget Boss. Choose SMS import for recognised Mobile Money messages, select your preferred SIM or all SIMs, or skip it and enter transactions manually. Change the selection later in **Settings → SMS source**, or when using **Re-import SMS**. The import summary reports how many SMS Android returned, recognised MoMo messages and new transactions. Telecel Cash receipts from T-CASH are supported; requests awaiting confirmation are not counted as completed payments.
 
-The first public build is a development-signed preview. Its SHA-256 checksum is available [here](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk.sha256). Automated regression tests and Android emulator installation/onboarding/navigation checks are part of the release workflow. Actual carrier SMS formats, physical dual-SIM devices and biometric hardware still require testing on real devices.
+Official current builds use the permanent Budget Boss signing certificate. Each release’s SHA-256 checksum is available [here](https://github.com/elorm-ye/Budget-Boss/releases/latest/download/budget-boss.apk.sha256). Automated regression tests and Android emulator installation/onboarding/navigation checks are part of the release workflow. Actual carrier SMS formats, physical dual-SIM devices and biometric hardware still require testing on real devices.
 
-**Already installed a development build?** A differently signed preview may not install over it. Export any existing financial records before removing the old app; uninstalling deletes locally stored data, and exports are not a complete editable database backup.
+**Already installed a permanently signed official build?** Open Settings → App updates or install the official newer APK without uninstalling. If you still have an earlier development-signed preview, do not uninstall to resolve a signer mismatch without protecting your records first; exports are not a complete editable database backup.
 
 ### Build from source
 
@@ -103,7 +106,7 @@ Build an Android APK locally:
 flutter build apk --release
 ```
 
-The resulting application is normally located at `build/app/outputs/flutter-apk/app-release.apk`. The existing release configuration uses development signing; it is not a production-signed Play Store build.
+The resulting application is normally located at `build/app/outputs/flutter-apk/app-release.apk`. Public GitHub builds use permanent signing through the approved release workflow. Local release builds require the project’s signing configuration or the explicit test-build mode; do not distribute test-signed APKs as official updates.
 
 > The project currently has Android platform files only. An iOS build is not available. The source ZIP is for developers; the Android APK above is the installer.
 

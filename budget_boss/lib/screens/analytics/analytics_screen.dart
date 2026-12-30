@@ -3,6 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../providers/app_provider.dart';
 import '../../models/analytics_summary.dart';
+import '../../models/financial_insights.dart';
+import '../../models/budget.dart';
+import 'package:intl/intl.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../widgets/common/wallet_selector.dart';
@@ -24,9 +27,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget build(BuildContext context) {
     return Consumer<AppProvider>(
       builder: (context, provider, _) {
-        final summary = AnalyticsSummary.fromTransactions(
-          provider.walletTransactions, AnalyticsPeriod.values[_selectedPeriod],
+        final records = provider.walletTransactions;
+        final now = DateTime.now();
+        final period = AnalyticsPeriod.values[_selectedPeriod];
+        final insights = FinancialInsights.fromTransactions(
+          records, period, now: now,
         );
+        final summary = insights.summary;
+        // Budgets cover all wallets, never just a filtered account.
+        final pacing = _selectedPeriod == 0 && provider.selectedWallet == null
+            ? BudgetPace.forActiveBudgets(provider.budgets, records, now: now)
+            : <BudgetPace>[];
         return CustomScrollView(
           physics: const BouncingScrollPhysics(),
           slivers: [
@@ -59,6 +70,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             SliverToBoxAdapter(
               child: _IncomeVsExpenseCard(summary: summary),
             ),
+            SliverToBoxAdapter(
+              child: _InsightsCard(insights: insights, period: period),
+            ),
+
 
             
             SliverToBoxAdapter(
@@ -71,13 +86,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
 
             
-            if (_selectedPeriod == 0 && provider.selectedWallet == null) SliverToBoxAdapter(
-              child: _FinanceAdvisorCard(provider: provider),
-            ),
 
-            if (_selectedPeriod == 0 && provider.selectedWallet == null) SliverToBoxAdapter(
-              child: _InsightsCard(provider: provider),
-            ),
+            if (_selectedPeriod == 0)
+              SliverToBoxAdapter(
+                child: _BudgetPacingCard(
+                  provider: provider,
+                  pacing: pacing,
+                  filtered: provider.selectedWallet != null,
+                ),
+              ),
+
+            if (_selectedPeriod == 0 && provider.selectedWallet == null)
+              SliverToBoxAdapter(
+                child: _FinanceAdvisorCard(summary: summary, pacing: pacing, now: now),
+              ),
 
             const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
@@ -124,7 +146,7 @@ class _IncomeVsExpenseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final income = summary.income;
     final expenses = summary.expenses;
-    final net = income - expenses;
+    final net = summary.net;
 
     return GlassCard(
       margin: const EdgeInsets.all(16),
@@ -163,14 +185,27 @@ class _IncomeVsExpenseCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Net', style: Theme.of(context).textTheme.titleMedium),
-              Text(
-                '${net >= 0 ? '+' : ''}GH₵${net.toStringAsFixed(2)}',
-                style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w700,
-                  color: net >= 0 ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.debit,
+              const SizedBox(width: 8),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${net > 0 ? '+' : ''}${_money(net, alwaysCents: true)}',
+                    style: TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700,
+                      color: net >= 0 ? Theme.of(context).colorScheme.credit : Theme.of(context).colorScheme.debit,
+                    ),
+                  ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            summary.hasData
+                ? 'Recorded income and net expenses. Transfers exclude principal but include fees; refunds and reversals adjust totals.'
+                : 'No income or expenses recorded in this view yet.',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),
@@ -204,8 +239,11 @@ class _FlowItem extends StatelessWidget {
         const SizedBox(height: 8),
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 2),
-        Text('GH₵${amount.toStringAsFixed(0)}',
-          style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(_money(amount),
+            style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+        ),
       ],
     );
   }
@@ -219,7 +257,10 @@ class _SpendingPieChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spending = summary.spending;
-    if (spending.isEmpty) {
+    final entries = spending.entries.where((e) => e.value > 0 && e.value.isFinite).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final adjustments = spending.entries.where((e) => e.value < 0 && e.value.isFinite).toList();
+    if (entries.isEmpty) {
       return GlassCard(
         margin: const EdgeInsets.symmetric(horizontal: 16),
         padding: const EdgeInsets.all(24),
@@ -227,18 +268,24 @@ class _SpendingPieChart extends StatelessWidget {
           children: [
             Text('Spending Breakdown', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
-            const EmptyState(
+            EmptyState(
               icon: Icons.pie_chart_rounded,
-              title: 'No data yet',
-              subtitle: 'Spending breakdown will appear here',
+              title: spending.isEmpty ? 'No data yet' : 'No positive net spending',
+              subtitle: 'Record an expense to see your spending breakdown.',
             ),
+            ...adjustments.map((entry) => _MetricRow(
+              label: provider.getCategoryById(entry.key)?.name ?? 'Unknown category',
+              value: _money(entry.value),
+            )),
           ],
         ),
       );
     }
 
-    final total = spending.values.fold<double>(0, (s, v) => s + v);
-    final entries = spending.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    // Pie chart areas cannot meaningfully represent negative values. Percentages
+    // are of positive net category spending; refund-only categories are listed
+    // separately below it, while the cash-flow total retains their adjustment.
+    final total = entries.fold<double>(0, (sum, entry) => sum + entry.value);
 
     final colors = [
       AppColors.primary, const Color(0xFF147A97), const Color(0xFF6946B8),
@@ -300,8 +347,11 @@ class _SpendingPieChart extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(child: Text(cat?.name ?? 'Unknown',
                     style: Theme.of(context).textTheme.bodySmall)),
-                  Text('GH₵${entry.value.toStringAsFixed(0)}',
-                    style: Theme.of(context).textTheme.titleSmall),
+                  Flexible(
+                    child: Text(_money(entry.value),
+                      style: Theme.of(context).textTheme.titleSmall,
+                      textAlign: TextAlign.end),
+                  ),
                   const SizedBox(width: 8),
                   Text('${percent.toInt()}%',
                     style: Theme.of(context).textTheme.labelSmall),
@@ -309,6 +359,18 @@ class _SpendingPieChart extends StatelessWidget {
               ),
             );
           }),
+          if (adjustments.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text('Net refunds and reversals', style: Theme.of(context).textTheme.titleSmall),
+            ...adjustments.map((entry) => _MetricRow(
+              label: provider.getCategoryById(entry.key)?.name ?? 'Unknown category',
+              value: _money(entry.value),
+            )),
+            Text(
+              'Negative categories are listed separately; the chart percentages include only positive net spending.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
         ],
       ),
     );
@@ -321,7 +383,16 @@ class _TopMerchantsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (merchants.isEmpty) return const SizedBox();
+    if (merchants.isEmpty) {
+      return const GlassCard(
+        margin: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: EmptyState(
+          icon: Icons.storefront_rounded,
+          title: 'No top merchants yet',
+          subtitle: 'Only merchants with positive net expenses appear here.',
+        ),
+      );
+    }
         final maxAmount = (merchants.first['total'] as num).toDouble();
 
         return GlassCard(
@@ -331,6 +402,7 @@ class _TopMerchantsCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Top Merchants', style: Theme.of(context).textTheme.titleLarge),
+              Text('Positive net expenses', style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 16),
               ...merchants.asMap().entries.map((e) {
                 final idx = e.key;
@@ -351,8 +423,11 @@ class _TopMerchantsCard extends StatelessWidget {
                               style: Theme.of(context).textTheme.titleSmall,
                               overflow: TextOverflow.ellipsis),
                           ),
-                          Text('GH₵${amount.toStringAsFixed(0)} ($count)',
-                            style: Theme.of(context).textTheme.bodySmall),
+                          Flexible(
+                            child: Text('${_money(amount)} ($count)',
+                              style: Theme.of(context).textTheme.bodySmall,
+                              textAlign: TextAlign.end),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -371,350 +446,318 @@ class _TopMerchantsCard extends StatelessWidget {
   }
 }
 
-class _InsightsCard extends StatelessWidget {
-  final AppProvider provider;
-  const _InsightsCard({required this.provider});
+String _money(double amount, {bool alwaysCents = false}) {
+  final absolute = amount.abs();
+  final digits = alwaysCents ||
+          !absolute.isFinite ||
+          absolute != absolute.truncateToDouble()
+      ? 2
+      : 0;
+  return '${amount < 0 ? '-' : ''}GH₵${absolute.toStringAsFixed(digits)}';
+}
+
+String _percent(double value) => '${value.toStringAsFixed(1)}%';
+
+String _change(double delta) =>
+    '${delta > 0 ? '+' : ''}${_money(delta)}';
+
+class _MetricRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color? color;
+  const _MetricRow({required this.label, required this.value, this.color});
 
   @override
   Widget build(BuildContext context) {
-    final insights = _generateInsights();
-    if (insights.isEmpty) return const SizedBox();
-
-    return GlassCard(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.all(20),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.lightbulb_rounded, color: AppColors.secondary, size: 22),
-              const SizedBox(width: 8),
-              Text('Smart Insights', style: Theme.of(context).textTheme.titleLarge),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ...insights.map((insight) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(insight['emoji'] ?? '💡', style: const TextStyle(fontSize: 16)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(insight['text']!,
-                    style: Theme.of(context).textTheme.bodyMedium),
-                ),
-              ],
+          Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(color: color),
             ),
-          )),
+          ),
         ],
       ),
     );
-  }
-
-  List<Map<String, String>> _generateInsights() {
-    final insights = <Map<String, String>>[];
-    final income = provider.totalIncomeThisMonth;
-    final spending = provider.totalSpendingThisMonth;
-
-    if (spending > 0 && income > 0) {
-      final savingsRate = ((income - spending) / income * 100).toInt();
-      if (savingsRate > 20) {
-        insights.add({'emoji': '🟢', 'text': 'Great job! You\'re saving $savingsRate% of your income this month.'});
-      } else if (savingsRate > 0) {
-        insights.add({'emoji': '🟡', 'text': 'You\'re saving $savingsRate% of your income. Try to push for 20%.'});
-      } else {
-        insights.add({'emoji': '🔴', 'text': 'You\'re spending more than you earn this month. Consider cutting back.'});
-      }
-    }
-
-    // Budget warnings
-    for (final b in provider.budgets) {
-      if (b.isExceeded) {
-        final cat = provider.getCategoryById(b.categoryId);
-        insights.add({
-          'emoji': '🔴',
-          'text': 'Your ${cat?.name ?? 'budget'} spending exceeded the limit by GH₵${(b.spent - b.amount).toStringAsFixed(0)}.',
-        });
-      }
-    }
-
-    if (spending > 0) {
-      final avgDaily = spending / DateTime.now().day;
-      insights.add({
-        'emoji': '📊',
-        'text': 'Your average daily spending is GH₵${avgDaily.toStringAsFixed(2)}.',
-      });
-    }
-
-    return insights;
   }
 }
 
-class _FinanceAdvisorCard extends StatelessWidget {
-  final AppProvider provider;
-  const _FinanceAdvisorCard({required this.provider});
+class _SectionTitle extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  const _SectionTitle({required this.title, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(width: 8),
+      Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+    ],
+  );
+}
+
+class _InsightsCard extends StatelessWidget {
+  final FinancialInsights insights;
+  final AnalyticsPeriod period;
+  const _InsightsCard({required this.insights, required this.period});
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final remainingDays = daysInMonth - now.day + 1;
-
-    final income = provider.totalIncomeThisMonth;
-    final spent = provider.totalSpendingThisMonth;
-    
-    final totalBudget = provider.budgets.isEmpty 
-        ? 0.0 
-        : provider.budgets.fold<double>(0, (sum, b) => sum + b.amount);
-
-    double targetMonthly;
-    if (income > 0) {
-      targetMonthly = income * 0.8;
-    } else if (totalBudget > 0) {
-      targetMonthly = totalBudget;
-    } else {
-      targetMonthly = 0.0;
-    }
-
-    final targetWeekly = targetMonthly / 4.33;
-    final targetDaily = targetMonthly / daysInMonth;
-
-    final remainingMonthly = targetMonthly - spent;
-    final targetDailyRemaining = remainingDays > 0 
-        ? (remainingMonthly > 0 ? remainingMonthly / remainingDays : 0.0)
-        : 0.0;
-
-    String tipTitle;
-    String tipBody;
-    Color tipColor;
-    IconData tipIcon;
-
-    if (income == 0 && totalBudget == 0) {
-      tipTitle = 'Set up your Profile';
-      tipBody = 'Add some category budgets or record your income to get personalized spending limits.';
-      tipColor = AppColors.secondary;
-      tipIcon = Icons.info_outline_rounded;
-    } else if (spent > targetMonthly) {
-      tipTitle = 'Budget Exceeded';
-      tipBody = 'You have already exceeded your recommended spending limit of GH₵${targetMonthly.toStringAsFixed(0)} for this month. Consider freezing non-essential expenses.';
-      tipColor = Theme.of(context).colorScheme.debit;
-      tipIcon = Icons.warning_amber_rounded;
-    } else if (spent / now.day > targetDaily * 1.1) {
-      tipTitle = 'Watch your Pace';
-      tipBody = 'You are spending a bit too fast. Try keeping your daily spending under GH₵${targetDailyRemaining.toStringAsFixed(0)} to finish the month comfortably.';
-      tipColor = AppColors.secondary;
-      tipIcon = Icons.speed_rounded;
-    } else {
-      tipTitle = 'On Track!';
-      tipBody = 'Outstanding financial discipline! You are well within your limits. Based on your recorded income and expenses, aim for GH₵${targetDailyRemaining.toStringAsFixed(0)} per day.';
-      tipColor = Theme.of(context).colorScheme.credit;
-      tipIcon = Icons.check_circle_outline_rounded;
-    }
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final colors = Theme.of(context).colorScheme;
+    final summary = insights.summary;
+    final savings = summary.savingsRate;
+    final comparison = insights.comparison;
+    final small = Theme.of(context).textTheme.bodySmall;
     return GlassCard(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.psychology_rounded, color: Colors.white, size: 24),
+          const _SectionTitle(title: 'Smart Insights', icon: Icons.lightbulb_rounded),
+          const SizedBox(height: 12),
+          if (!summary.hasData)
+            Text('No recorded income or expenses for this view. Add or import transactions to see insights.', style: small),
+          _MetricRow(
+            label: 'Savings rate',
+            value: savings == null ? 'Unavailable' : _percent(savings),
+            color: savings == null ? null : savings >= 0 ? colors.credit : colors.debit,
+          ),
+          Text(
+            savings == null
+                ? 'Record positive income to calculate your savings rate.'
+                : 'Recorded surplus as a share of recorded income. This is not a bank balance or savings deposit.',
+            style: small,
+          ),
+          if (comparison != null) ...[
+            const Divider(height: 28),
+            Text('Month-to-month comparison', style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              period == AnalyticsPeriod.thisMonth
+                  ? 'This month to date vs ${DateFormat('MMM yyyy').format(comparison.previous.month)} through day ${comparison.previousThroughDay}.'
+                  : '${DateFormat('MMM yyyy').format(comparison.current.month)} vs ${DateFormat('MMM yyyy').format(comparison.previous.month)} (complete calendar months).',
+              style: small,
+            ),
+            const SizedBox(height: 6),
+            _MetricRow(
+              label: 'Current net spending',
+              value: comparison.current.summary.hasData
+                  ? _money(comparison.current.summary.expenses) : 'No records',
+            ),
+            _MetricRow(
+              label: 'Previous net spending',
+              value: comparison.previous.summary.hasData
+                  ? _money(comparison.previous.summary.expenses) : 'No records',
+            ),
+            if (comparison.spendingChange != null) ...[
+              _MetricRow(
+                label: 'Spending change',
+                value: _change(comparison.spendingChange!),
+                color: comparison.spendingChange! > 0 ? colors.debit : colors.credit,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Financial Advisor',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Personalized Spending Allocations',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+              if (comparison.spendingChangePercent != null)
+                _MetricRow(
+                  label: 'Change (%)',
+                  value: '${comparison.spendingChangePercent! > 0 ? '+' : ''}${_percent(comparison.spendingChangePercent!)}',
                 ),
+              _MetricRow(label: 'Income change', value: _change(comparison.incomeChange!)),
+            ] else
+              Text('A comparison needs recorded activity in both periods. No activity recorded does not necessarily mean zero spending.', style: small),
+          ],
+          if (insights.monthTrend.isNotEmpty) ...[
+            const Divider(height: 28),
+            Text('Three-month trend', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            for (final month in insights.monthTrend) ...[
+              _MetricRow(
+                label: DateFormat('MMM yyyy').format(month.month) +
+                    (month.monthToDate ? ' (to date)' : ''),
+                value: month.summary.hasData ? _money(month.summary.expenses) : 'No records',
               ),
+              if (month.summary.hasData)
+                Text(
+                  'Income ${_money(month.summary.income)} · net ${_money(month.summary.net)}',
+                  style: small,
+                ),
             ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              _buildTargetCard(
-                context: context,
-                title: 'Daily Limit',
-                amount: targetDaily,
-                subtitle: 'Recommended',
-              ),
-              const SizedBox(width: 8),
-              _buildTargetCard(
-                context: context,
-                title: 'Weekly Limit',
-                amount: targetWeekly,
-                subtitle: 'Recommended',
-              ),
-              const SizedBox(width: 8),
-              _buildTargetCard(
-                context: context,
-                title: 'Monthly Limit',
-                amount: targetMonthly,
-                subtitle: 'Target budget',
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          if (income > 0 || totalBudget > 0)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.calendar_today_rounded, color: Theme.of(context).colorScheme.primary, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: RichText(
-                      text: TextSpan(
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
-                        children: [
-                          const TextSpan(text: 'Current Daily Budget Pace: '),
-                          TextSpan(
-                            text: 'GH₵${targetDailyRemaining.toStringAsFixed(2)}/day',
-                            style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
-                          ),
-                          TextSpan(text: ' (for next $remainingDays days)'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            Text('Current month is partial; other months cover the full calendar month.', style: small),
+          ],
+          if (period == AnalyticsPeriod.thisMonth) ...[
+            const Divider(height: 28),
+            Text('Spending forecast', style: Theme.of(context).textTheme.titleMedium),
+            _MetricRow(
+              label: 'Average per day',
+              value: insights.averageDailySpending == null
+                  ? 'Unavailable'
+                  : _money(insights.averageDailySpending!, alwaysCents: true),
             ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: tipColor.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: tipColor.withValues(alpha: 0.2),
-                width: 1,
-              ),
+            _MetricRow(
+              label: 'Estimated month-end spending',
+              value: insights.projectedMonthlySpending == null
+                  ? 'Unavailable'
+                  : _money(insights.projectedMonthlySpending!, alwaysCents: true),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(tipIcon, color: tipColor, size: 24),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        tipTitle,
-                        style: TextStyle(
-                          color: tipColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        tipBody,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: isDark ? Colors.white.withValues(alpha: 0.8) : Colors.black.withValues(alpha: 0.7),
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            Text(
+              insights.projectedMonthlySpending == null
+                  ? 'A forecast needs positive net spending and at least three calendar days of the month.'
+                  : 'Estimate only: days ${insights.elapsedDays}/${insights.monthDays} at the recorded pace. Missing records, one-off purchases and future payments can change this result.',
+              style: small,
             ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BudgetPacingCard extends StatelessWidget {
+  final AppProvider provider;
+  final List<BudgetPace> pacing;
+  final bool filtered;
+  const _BudgetPacingCard({
+    required this.provider,
+    required this.pacing,
+    required this.filtered,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(title: 'Budget pacing', icon: Icons.speed_rounded),
+          const SizedBox(height: 8),
+          Text(
+            filtered
+                ? 'Budgets cover all wallets. Switch to All Wallets for budget warnings and projections.'
+                : pacing.isEmpty
+                ? 'Set an active weekly or monthly category budget to get an early warning before reaching your limit.'
+                : 'All-wallet category budgets · estimates based on recorded net spending.',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
+          for (final pace in pacing) ...[
+            const Divider(height: 24),
+            _budgetRow(context, pace, colors),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildTargetCard({
-    required BuildContext context,
-    required String title,
-    required double amount,
-    required String subtitle,
-  }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.03) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? Colors.white.withValues(alpha: 0.05) : Theme.of(context).colorScheme.outlineVariant,
-            width: 1,
+  Widget _budgetRow(BuildContext context, BudgetPace pace, ColorScheme colors) {
+    final category = provider.getCategoryById(pace.budget.categoryId);
+    final label = switch (pace.status) {
+      BudgetPaceStatus.exceeded => pace.remaining < 0
+          ? 'Over budget by ${_money(-pace.remaining)}'
+          : 'Limit reached',
+      BudgetPaceStatus.projectedOver => 'At risk of exceeding budget',
+      BudgetPaceStatus.nearlyUsed => 'Nearly used',
+      BudgetPaceStatus.onTrack => 'On track at recorded pace',
+    };
+    final color = switch (pace.status) {
+      BudgetPaceStatus.exceeded => colors.debit,
+      BudgetPaceStatus.projectedOver => colors.debit,
+      BudgetPaceStatus.nearlyUsed => colors.primary,
+      BudgetPaceStatus.onTrack => colors.credit,
+    };
+    final percent = (pace.spent / pace.budget.amount).clamp(0.0, 1.0).toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${category?.name ?? 'Category'} · ${pace.budget.period.name}',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        Text(label, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color)),
+        const SizedBox(height: 6),
+        BudgetProgressBar(percent: percent, color: color, height: 6),
+        _MetricRow(label: 'Net spent', value: '${_money(pace.spent)} / ${_money(pace.budget.amount)}'),
+        if (pace.projected != null)
+          _MetricRow(label: 'Projected end-of-budget spending', value: _money(pace.projected!)),
+        if (pace.remainingPerDay != null)
+          _MetricRow(
+            label: 'Remaining per day (${pace.daysLeft} days)',
+            value: _money(pace.remainingPerDay!, alwaysCents: true),
           ),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
+      ],
+    );
+  }
+}
+
+/// Keep the existing daily/weekly/monthly spending-allocation feature, while
+/// separating its illustrative planning target from actual budgets and forecast.
+class _FinanceAdvisorCard extends StatelessWidget {
+  final AnalyticsSummary summary;
+  final List<BudgetPace> pacing;
+  final DateTime now;
+  const _FinanceAdvisorCard({
+    required this.summary,
+    required this.pacing,
+    required this.now,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final monthDays = DateTime(now.year, now.month + 1, 0).day;
+    // Budgets are global and can overlap; only count one current monthly
+    // budget per category. Never add weekly limits to a monthly total.
+    final monthly = <String, double>{};
+    for (final pace in pacing) {
+      final b = pace.budget;
+      if (b.period != BudgetPeriod.monthly) continue;
+      final old = monthly[b.categoryId];
+      if (old == null || b.amount < old) monthly[b.categoryId] = b.amount;
+    }
+    final budgetTotal = monthly.values.fold<double>(0, (sum, v) => sum + v);
+    final income = summary.income;
+    final target = income > 0 ? income * 0.8 : budgetTotal;
+    final hasTarget = target > 0 && target.isFinite;
+    final leftDays = monthDays - now.day;
+    final remaining = target - summary.expenses;
+    final colors = Theme.of(context).colorScheme;
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(title: 'Financial Advisor', icon: Icons.psychology_rounded),
+          const SizedBox(height: 8),
+          Text(
+            !hasTarget
+                ? 'Record income or create monthly category budgets to see spending allocations.'
+                : income > 0
+                ? 'Illustrative target: 80% of recorded income this month, not a guarantee of available funds.'
+                : 'Illustrative target: sum of active monthly category budgets, which may not cover every expense.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (hasTarget) ...[
+            const SizedBox(height: 8),
+            _MetricRow(label: 'Daily limit', value: _money(target / monthDays, alwaysCents: true)),
+            _MetricRow(label: 'Weekly limit', value: _money(target / monthDays * 7, alwaysCents: true)),
+            _MetricRow(label: 'Monthly target', value: _money(target, alwaysCents: true)),
+            if (remaining < 0)
+              Text('Above this planning target by ${_money(-remaining)}.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colors.debit))
+            else if (leftDays > 0)
+              _MetricRow(
+                label: 'Remaining target per day',
+                value: _money(remaining / leftDays, alwaysCents: true),
+              ),
           ],
-        ),
-        child: Column(
-          children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'GH₵${amount.toStringAsFixed(0)}',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 9,
-                color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }

@@ -75,7 +75,7 @@ CATEGORY = "Food & Groceries"
 def click(label, *, exact=True):
     find(label, tap=True, exact=exact, clickable=True)
 
-def type_field(index, value):
+def type_field(index, value, *, replace=False):
     # Flutter exposes editable semantics separately from floating input labels.
     # Locate the editable controls by class and vertical position, not by text.
     deadline = time.monotonic() + 25
@@ -99,6 +99,9 @@ def type_field(index, value):
     _, _, x, y = fields[index]
     adb("shell", "input", "tap", str(x), str(y))
     time.sleep(.5)
+    if replace:
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+        adb("shell", "input", "keyevent", *["KEYCODE_DEL"] * 24)
     adb("shell", "input", "text", value)
     if re.search(r"m(?:InputShown|IsInputViewShown|ShowRequested)=true",
                  adb("shell", "dumpsys", "input_method")):
@@ -370,5 +373,73 @@ except RuntimeError:
     pass
 find("Reported wallet balances")
 print("BUDGET_BOSS_PDF_EXPORT_NATIVE_CHOOSER_OK", flush=True)
+# v1.5.0's actual release entry points. Do this after the original fixture
+# and PDF assertions so their exact historic transaction count stays intact.
+def scroll_to(label, *, tap=False, direction="down"):
+    for i in range(9):
+        try:
+            find(label, tap=tap, seconds=3)
+            return
+        except RuntimeError:
+            start, end = ((.80, .30) if direction == "down" else (.28, .82))
+            adb("shell", "input", "swipe", str(width//2), str(int(height*start)),
+                str(width//2), str(int(height*end)), "500")
+    raise RuntimeError("Cannot find new finance control: " + label)
+
+# Two managed accounts; transfer principal is a neutral movement, the fee
+# decreases the aggregate balance by exactly one cedi.
+find("Settings", tap=True)
+scroll_to("Custom accounts", tap=True)
+find("Managed account total")
+click("Add account")
+type_field(0, "SmokeCash")
+type_field(1, "100", replace=True)
+click("Save account")
+find("SmokeCash")
+find("GH₵100.00")
+click("Add account")
+type_field(0, "SmokeBank")
+click("Save account")
+find("SmokeBank")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+scroll_to("Transaction reconciliation", tap=True)
+find("Suggested transfers")
+click("New transfer")
+click("From account", exact=False)
+click("SmokeCash", exact=False)
+click("To account", exact=False)
+click("SmokeBank", exact=False)
+type_field(0, "10")
+type_field(1, "1", replace=True)
+click("Record transfer")
+find("Transfer • Own-account transfer")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+scroll_to("Custom accounts", tap=True, direction="up")
+find("GH₵89.00")
+find("GH₵10.00")
+find("GH₵99.00")
+print("BUDGET_BOSS_MANAGED_ACCOUNTS_TRANSFER_OK", flush=True)
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+scroll_to("Recurring payments", tap=True)
+find("Due & overdue")
+click("Add schedule")
+find("Add recurring schedule")
+type_field(0, "SmokeMonthlyBill")
+type_field(1, "25")
+click("Category", exact=False)
+click(CATEGORY, exact=False)
+click("Save schedule")
+find("SmokeMonthlyBill")
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("Enter PIN to Unlock")
+enter_pin(pin)
+find("Reported wallet balances")
+# Confirm the new schema and recurring schedule survive a cold open.
+find("Settings", tap=True)
+scroll_to("Recurring payments", tap=True)
+find("SmokeMonthlyBill")
+find("Due & overdue")
+print("BUDGET_BOSS_RECURRING_SCHEDULE_REOPEN_OK", flush=True)
 assert adb("shell", "pidof", PACKAGE).strip()
 print("BUDGET_BOSS_ANDROID_SMOKE_OK")
