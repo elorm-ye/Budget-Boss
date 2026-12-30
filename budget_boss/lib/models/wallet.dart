@@ -1,4 +1,5 @@
 import 'analytics_summary.dart';
+import 'custom_account.dart';
 import 'transaction.dart';
 import '../services/sms_source_service.dart';
 
@@ -8,12 +9,15 @@ class WalletKey {
   final MomoProvider provider;
   final int? subscriptionId;
   final bool carrierView;
+  final String? customAccountId;
 
-  const WalletKey(this.provider, this.subscriptionId) : carrierView = false;
-  const WalletKey.carrier(this.provider) : subscriptionId = null, carrierView = true;
+  const WalletKey(this.provider, this.subscriptionId) : carrierView = false, customAccountId = null;
+  const WalletKey.carrier(this.provider) : subscriptionId = null, carrierView = true, customAccountId = null;
+  const WalletKey.custom(String accountId) : customAccountId = accountId, provider = MomoProvider.unknown, subscriptionId = null, carrierView = false;
   static const unassigned = WalletKey(MomoProvider.unknown, null);
 
-  String get id => '${provider.name}:${carrierView ? 'carrier' : subscriptionId ?? 'unknown'}';
+  bool get isCustom => customAccountId != null;
+  String get id => isCustom ? 'custom:$customAccountId' : '${provider.name}:${carrierView ? 'carrier' : subscriptionId ?? 'unknown'}';
   bool get isIdentified =>
       provider != MomoProvider.unknown && subscriptionId != null;
 
@@ -21,6 +25,9 @@ class WalletKey {
     if (id == null) return null;
     final parts = id.split(':');
     if (parts.length != 2) return null;
+    if (parts.first == 'custom') {
+      return parts.last.isNotEmpty ? WalletKey.custom(parts.last) : null;
+    }
     final provider = MomoProvider.values.where((p) => p.name == parts.first).firstOrNull;
     if (provider == null) return null;
     if (parts.last == 'carrier') {
@@ -39,7 +46,7 @@ class WalletKey {
         : WalletKey(t.provider, normalizeSmsSubscriptionId(t.smsSubscriptionId));
   }
 
-  String get providerLabel => switch (provider) {
+  String get providerLabel => isCustom ? 'Custom account' : switch (provider) {
     MomoProvider.mtn => 'MTN MoMo',
     MomoProvider.vodafone => 'Telecel Cash',
     MomoProvider.airtelTigo => 'AT Money',
@@ -60,9 +67,9 @@ class WalletKey {
   @override
   bool operator ==(Object other) => other is WalletKey &&
       other.provider == provider && other.subscriptionId == subscriptionId &&
-      other.carrierView == carrierView;
+      other.carrierView == carrierView && other.customAccountId == customAccountId;
   @override
-  int get hashCode => Object.hash(provider, subscriptionId, carrierView);
+  int get hashCode => Object.hash(provider, subscriptionId, carrierView, customAccountId);
 }
 
 class WalletBalanceSnapshot {
@@ -81,6 +88,7 @@ class WalletBalanceSnapshot {
 class WalletOverview {
   final List<Transaction> transactions;
   final List<SmsSimOption> sims;
+  final Map<String, CustomAccount> _custom;
   final Map<WalletKey, List<Transaction>> _groups = {};
   final Map<WalletKey, List<WalletBalanceSnapshot>> _snapshots = {};
   final Map<MomoProvider, Set<int>> _activeByCarrier = {};
@@ -91,7 +99,12 @@ class WalletOverview {
     Iterable<Transaction> records, {
     Iterable<SmsSimOption> activeSims = const [],
     Iterable<WalletBalanceSnapshot> balanceSnapshots = const [],
-  }) : transactions = List.of(records), sims = List.of(activeSims) {
+    Iterable<CustomAccount> customAccounts = const [],
+  }) : transactions = List.of(records), sims = List.of(activeSims),
+       _custom = {for (final account in customAccounts) account.id: account} {
+    for (final account in _custom.values) {
+      _groups[WalletKey.custom(account.id)] = [];
+    }
     final snapshots = balanceSnapshots.toList();
     final providersById = <int, Set<MomoProvider>>{};
     for (final key in [
@@ -155,6 +168,7 @@ class WalletOverview {
   }
 
   WalletKey canonicalKey(WalletKey raw) {
+    if (raw.isCustom) return raw;
     if (raw.provider == MomoProvider.unknown) return WalletKey.unassigned;
     if (!activeSimsVerified) return WalletKey.carrier(raw.provider);
     final active = _activeByCarrier[raw.provider] ?? const <int>{};
@@ -169,6 +183,10 @@ class WalletOverview {
 
   String label(WalletKey key) {
     final canonical = canonicalKey(key);
+    if (canonical.isCustom) {
+      final account = _custom[canonical.customAccountId];
+      return account == null ? 'Custom account' : '${account.name}${account.archived ? ' • archived' : ''}';
+    }
     if (canonical.carrierView && activeSimsVerified) {
       return '${canonical.providerLabel} • historical';
     }
@@ -177,12 +195,30 @@ class WalletOverview {
 
   List<WalletKey> get keys => _groups.keys.toList()
     ..sort((a, b) {
+      if (a.isCustom && b.isCustom) return label(a).compareTo(label(b));
+      if (a.isCustom != b.isCustom) return a.isCustom ? 1 : -1;
       final byProvider = a.provider.index.compareTo(b.provider.index);
       if (byProvider != 0) return byProvider;
       final byCurrent = (_current.contains(b) ? 1 : 0).compareTo(_current.contains(a) ? 1 : 0);
       if (byCurrent != 0) return byCurrent;
       return (a.subscriptionId ?? 2147483647).compareTo(b.subscriptionId ?? 2147483647);
     });
+
+  List<WalletKey> get assignableKeys => keys.where((key) =>
+    !key.isCustom || _custom[key.customAccountId]?.archived == false).toList();
+
+  CustomAccount? customAccount(WalletKey key) => _custom[key.customAccountId];
+  double? accountBalance(WalletKey key) {
+    final account = customAccount(key);
+    if (account == null) return null;
+    return (account.openingPesewas + recordsFor(key).fold<int>(0,
+      (sum, record) => sum + (record.balanceImpact * 100).round())) / 100;
+  }
+
+  // A separate ledger total, never confused with carrier-reported SMS balances.
+  double get customAccountTotal => _custom.values.where((a) => !a.archived)
+      .fold<int>(0, (sum, a) => sum + ((accountBalance(WalletKey.custom(a.id)) ?? 0) * 100).round()) / 100;
+  bool get hasActiveCustomAccounts => _custom.values.any((a) => !a.archived);
 
   List<Transaction> recordsFor(WalletKey? key) =>
       key == null ? List.of(transactions) : List.of(_groups[canonicalKey(key)] ?? const []);
@@ -200,7 +236,7 @@ class WalletOverview {
   bool _hasExactBalance(WalletKey key) {
     if (!key.isIdentified || !_current.contains(key)) return false;
     final fromSms = (_groups[key] ?? const <Transaction>[]).any((t) =>
-        !t.isManual && t.balance != null && t.balance!.isFinite &&
+        !t.isManual && t.kind != TransactionKind.pending && t.balance != null && t.balance!.isFinite &&
         WalletKey.forTransaction(t) == key);
     return fromSms || (_snapshots[key] ?? const <WalletBalanceSnapshot>[]).any((s) => s.wallet == key);
   }
@@ -211,7 +247,7 @@ class WalletOverview {
     Transaction? latest;
     for (final t in _groups[key] ?? const <Transaction>[]) {
       final raw = WalletKey.forTransaction(t);
-      if (t.isManual || t.balance == null || !t.balance!.isFinite ||
+      if (t.isManual || t.kind == TransactionKind.pending || t.balance == null || !t.balance!.isFinite ||
           !_eligible(key, raw) || (exact && raw != key)) continue;
       if (latest == null || t.date.isAfter(latest.date) ||
           (t.date.isAtSameMomentAs(latest.date) && t.id.compareTo(latest.id) > 0)) latest = t;

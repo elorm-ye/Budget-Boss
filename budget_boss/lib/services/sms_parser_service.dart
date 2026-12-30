@@ -111,6 +111,9 @@ class SmsParserService {
       amount: amount,
       type: type,
       balance: _parseNumber(balanceMatch?.group(1)),
+      feeAmount: type == TransactionType.debit && cutoff != null
+          ? _explicitFee(body, cutoff.start, amount)
+          : 0,
       merchant: _extractMerchant(transactionText, type),
       provider: provider,
       rawSms: body,
@@ -153,6 +156,25 @@ class SmsParserService {
     return _parseNumber(match.group(1));
   }
 
+  /// Accept a visibly itemised fee, never infer a charge from a balance
+  /// difference, tax wording, an inclusive total, or an ambiguous receipt.
+  static double _explicitFee(String body, int footerStart, double principal) {
+    if (RegExp(
+      r'\b(?:including|inclusive of|fee included|total (?:amount )?charged|total debit)\b',
+      caseSensitive: false,
+    ).hasMatch(body)) return 0;
+    final matches = RegExp(
+      r'(?:^|[.;]\s*|\n\s*)\s*(?:transaction\s+fee|fee|charge|you were charged)\s*'
+      r'(?:[:=]\s*|is\s+)?' + '$_currency\\s*' + _number,
+      caseSensitive: false,
+    ).allMatches(body.substring(footerStart)).toList();
+    if (matches.length != 1) return 0;
+    final amount = _parseNumber(matches.single.group(1));
+    // Unexpected values require manual review, not a guessed entry.
+    if (amount == null || amount < 0 || amount > principal) return 0;
+    return amount;
+  }
+
   static double? _parseNumber(String? text) {
     final value = text == null
         ? null
@@ -179,6 +201,7 @@ class ParsedTransaction {
   final double amount;
   final TransactionType type;
   final double? balance;
+  final double feeAmount;
   final String merchant;
   final MomoProvider provider;
   final String rawSms;
@@ -188,6 +211,7 @@ class ParsedTransaction {
     required this.amount,
     required this.type,
     this.balance,
+    this.feeAmount = 0,
     required this.merchant,
     required this.provider,
     required this.rawSms,

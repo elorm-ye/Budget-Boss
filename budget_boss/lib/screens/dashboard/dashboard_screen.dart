@@ -8,9 +8,11 @@ import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
 import '../../models/wallet.dart';
 import '../../widgets/common/wallet_selector.dart';
+import '../../widgets/common/recurring_summary_card.dart';
 import '../../services/export_service.dart';
 import '../../services/sms_tracking_service.dart';
 import '../settings/settings_screen.dart';
+import '../accounts/accounts_screen.dart';
 import '../goals/goals_screen.dart' show resolveGoalIcon;
 import 'package:intl/intl.dart';
 
@@ -41,10 +43,12 @@ class DashboardScreen extends StatelessWidget {
         final recent = records.take(10).toList();
         final monthly = overview.monthly(selected);
         final receipt = selected == null ? null : overview.latestReportedBalance(selected);
-        final balance = selected == null ? overview.combinedReportedBalance : receipt?.balance;
+        final balance = selected == null ? overview.combinedReportedBalance : selected.isCustom ? overview.accountBalance(selected) : receipt?.balance;
         final balanceNote = selected == null
             ? overview.balanceSummary
-            : receipt == null
+            : selected.isCustom
+                ? 'Calculated from opening balance and posted records'
+                : receipt == null
                 ? 'No reported balance for this wallet'
                 : '${DateFormat("dd MMM, HH:mm").format(receipt.date.toLocal())} • SMS snapshot${overview.hasVerifiedCurrentBalance(selected) ? "" : " • SIM not verified"}';
         return RefreshIndicator(
@@ -112,7 +116,7 @@ class DashboardScreen extends StatelessWidget {
               SliverToBoxAdapter(
                 child: BalanceCard(
                   balance: balance,
-                  balanceTitle: selected == null ? 'Reported wallet balances' : 'Latest MoMo Balance',
+                  balanceTitle: selected == null ? 'Reported wallet balances' : selected.isCustom ? 'Account balance' : 'Latest MoMo Balance',
                   balanceNote: balanceNote,
                   spending: monthly.expenses,
                   income: monthly.income,
@@ -127,6 +131,18 @@ class DashboardScreen extends StatelessWidget {
               ),
 
               
+              if (selected == null && overview.hasActiveCustomAccounts)
+                SliverToBoxAdapter(child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Card(child: ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined),
+                    title: const Text('Managed account total'),
+                    subtitle: const Text('Calculated ledger balances'),
+                    trailing: Text('GH₵${overview.customAccountTotal.toStringAsFixed(2)}'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountsScreen())),
+                  )),
+                )),
+
               if (selected == null && provider.budgets.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _BudgetOverview(budgets: provider.budgets, provider: provider, onManage: () => onSwitchTab?.call(2)),
@@ -162,7 +178,7 @@ class DashboardScreen extends StatelessWidget {
                       final cat = provider.getCategoryById(t.categoryId);
                       return TransactionTile(
                         title: t.merchant,
-                        subtitle: '${DateFormat('dd MMM, hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}',
+                        subtitle: '${DateFormat('dd MMM, hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}${t.kind == TransactionKind.ordinary ? '' : ' • ${t.kindLabel}'}',
                         amount: t.amount,
                         isCredit: t.isCredit,
                         icon: cat?.iconData ?? Icons.circle,
@@ -173,6 +189,7 @@ class DashboardScreen extends StatelessWidget {
                   ),
                 ),
 
+              const SliverToBoxAdapter(child: RecurringSummaryCard()),
               const SliverToBoxAdapter(child: SizedBox(height: 100)),
             ],
           ),
@@ -239,8 +256,9 @@ class _QuickActions extends StatelessWidget {
     String? selectedCategory;
     TransactionType selectedType = TransactionType.debit;
     final wallets = provider.walletOverview;
-    final walletChoices = {WalletKey.unassigned, ...wallets.keys}.toList();
-    WalletKey selectedWallet = provider.selectedWallet ?? WalletKey.unassigned;
+    final walletChoices = {WalletKey.unassigned, ...wallets.assignableKeys}.toList();
+    WalletKey selectedWallet = walletChoices.contains(provider.selectedWallet) ? provider.selectedWallet! : WalletKey.unassigned;
+    DateTime entryDate = DateTime.now();
 
     showBossSheet(
       context: context,
@@ -373,7 +391,20 @@ class _QuickActions extends StatelessWidget {
                     )).toList(),
                     onChanged: (v) => setState(() => selectedWallet = v ?? WalletKey.unassigned),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                    icon: const Icon(Icons.event_outlined),
+                    label: Text('Date: ${DateFormat('dd MMM yyyy').format(entryDate)}'),
+                    onPressed: () async {
+                      final chosen = await showDatePicker(context: ctx, initialDate: entryDate,
+                        firstDate: DateTime(1970), lastDate: DateTime.now());
+                      if (chosen != null && ctx.mounted) setState(() {
+                        final now = DateTime.now();
+                        entryDate = DateTime(chosen.year, chosen.month, chosen.day, now.hour, now.minute);
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 16),
 
                   SizedBox(
                     width: double.infinity,
@@ -384,14 +415,17 @@ class _QuickActions extends StatelessWidget {
                           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a positive amount, merchant and category.')));
                           return;
                         }
-                        await provider.addManualTransaction(
-                          amount: amount,
-                          type: selectedType,
-                          categoryId: selectedCategory!,
-                          merchant: merchantController.text.trim(),
-                          wallet: selectedWallet,
-                        );
-                        if (ctx.mounted) Navigator.pop(ctx);
+                        try {
+                          await provider.addManualTransaction(
+                            amount: amount, type: selectedType, categoryId: selectedCategory!,
+                            merchant: merchantController.text.trim(), wallet: selectedWallet,
+                            date: entryDate,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (_) {
+                          if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(
+                            content: Text('Could not add transaction. Enter a valid amount and active wallet.')));
+                        }
                       },
                       child: const Text('Add Transaction'),
                     ),

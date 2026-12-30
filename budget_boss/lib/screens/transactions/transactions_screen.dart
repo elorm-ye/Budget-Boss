@@ -5,6 +5,8 @@ import '../../providers/app_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../widgets/common/widgets.dart';
 import '../../models/transaction.dart';
+import '../../models/wallet.dart';
+import 'reconciliation_screen.dart';
 import '../../widgets/common/wallet_selector.dart';
 import 'package:intl/intl.dart';
 
@@ -33,6 +35,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               backgroundColor: Theme.of(context).scaffoldBackgroundColor,
               title: Text('Transactions'),
               actions: [
+                IconButton.filledTonal(
+                  tooltip: 'Reconciliation',
+                  icon: const Icon(Icons.swap_horiz_rounded),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReconciliationScreen())),
+                ),
                 IconButton.filledTonal(
                   tooltip: 'Filter by category',
                   icon: const Icon(Icons.filter_list_rounded),
@@ -142,7 +149,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                               context: context,
                               builder: (ctx) => AlertDialog(
                                 title: const Text('Delete transaction?'),
-                                content: const Text('This removes the local transaction and recalculates your totals.'),
+                                content: Text(t.linkedTransactionId != null ||
+                                  provider.transactions.any((other) => other.linkedTransactionId == t.id)
+                                    ? 'This removes the transaction. Any linked counterpart or adjustment is returned to ordinary income or expense; totals will be recalculated.'
+                                    : 'This removes the local transaction and recalculates your totals.'),
                                 actions: [
                                   TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
                                   TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
@@ -161,7 +171,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                           },
                           child: TransactionTile(
                             title: t.merchant,
-                            subtitle: '${DateFormat('hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}',
+                            subtitle: '${DateFormat('hh:mm a').format(t.date)} • ${overview.label(overview.keyForTransaction(t))}${t.kind == TransactionKind.ordinary ? '' : ' • ${t.kindLabel}'}',
                             amount: t.amount,
                             isCredit: t.isCredit,
                             icon: cat?.iconData ?? Icons.circle,
@@ -185,8 +195,10 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   List<Transaction> _applyFilters(List<Transaction> transactions) {
     return transactions.where((t) {
-      if (_typeFilter != null && t.type != _typeFilter) return false;
-      if (_categoryFilter != null && t.categoryId != _categoryFilter) return false;
+      if (_typeFilter == TransactionType.debit && t.expenseImpact == 0) return false;
+      if (_typeFilter == TransactionType.credit && t.incomeImpact == 0) return false;
+      if (_categoryFilter != null && t.reportCategoryId != _categoryFilter &&
+          !(_categoryFilter == Transaction.feeCategoryId && t.feeImpact != 0)) return false;
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         return t.merchant.toLowerCase().contains(q) ||
@@ -254,6 +266,26 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     );
   }
 
+  Future<void> _changeAccount(BuildContext context, AppProvider provider, Transaction t) async {
+    final overview = provider.walletOverview;
+    final choices = {WalletKey.unassigned, ...overview.assignableKeys}.toList();
+    final selected = await showDialog<WalletKey>(context: context, builder: (ctx) => SimpleDialog(
+      title: const Text('Choose account'),
+      children: [
+        for (final key in choices) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, key),
+          child: Text(overview.label(key))),
+        SimpleDialogOption(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+      ],
+    ));
+    if (selected == null || !context.mounted || !await confirmSensitiveAction(context) || !context.mounted) return;
+    try {
+      await provider.assignManualWallet(t, selected);
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not change account. Unlink any reconciliation first.')));
+    }
+  }
+
   void _showTransactionDetails(BuildContext context, Transaction t, AppProvider provider) {
     final cat = provider.getCategoryById(t.categoryId);
     showBossSheet(
@@ -286,13 +318,32 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               const SizedBox(height: 16),
               _DetailRow('Date', DateFormat('dd MMM yyyy, hh:mm a').format(t.date)),
               _DetailRow('Category', cat?.name ?? 'Unknown'),
-              _DetailRow('Type', t.isCredit ? 'Income' : 'Expense'),
+              _DetailRow('Type', t.kindLabel),
+              if (t.feeAmount > 0) _DetailRow('Fee', 'GH₵${t.feeAmount.toStringAsFixed(2)}'),
               if (t.balance != null)
                 _DetailRow('Balance After', 'GH₵${t.balance!.toStringAsFixed(2)}'),
               _DetailRow('Wallet', provider.walletOverview.label(provider.walletOverview.keyForTransaction(t))),
               if (t.isManual)
                 _DetailRow('Source', 'Manual Entry'),
               const SizedBox(height: 16),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                icon: const Icon(Icons.swap_horiz),
+                label: const Text('Reconcile transaction'),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  if (context.mounted) await showTransactionReconciliation(context, provider, t);
+                },
+              )),
+              if (t.isManual)
+                SizedBox(width: double.infinity, child: TextButton.icon(
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: const Text('Change account'),
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    if (context.mounted) await _changeAccount(context, provider, t);
+                  },
+                )),
+              const SizedBox(height: 8),
             ],
           ),
         );

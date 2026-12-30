@@ -74,14 +74,14 @@ class ExportService {
     }
   }
 
-  Future<void> exportToCsv({
-    WalletKey? wallet,
-    Iterable<SmsSimOption> activeSims = const [],
-  }) async {
-    final records = await _db.getTransactions();
-    final overview = WalletOverview(records, activeSims: activeSims);
-    final List<Transaction> transactions = overview.recordsFor(wallet);
+  static String _recordWalletLabel(Transaction transaction, WalletOverview overview) {
+    final key = WalletKey.forTransaction(transaction);
+    return key.isCustom ? overview.label(key) : key.label(overview.sims);
+  }
 
+  /// Preserve original direction and principal. Added columns distinguish true
+  /// income/expenses from internal movement, adjustments and pending records.
+  static String statementCsv(Iterable<Transaction> transactions, WalletOverview overview) {
     final List<List<dynamic>> rows = [
       [
         'Date',
@@ -93,6 +93,11 @@ class ExportService {
         'Wallet',
         'Manual Entry',
         'Notes',
+        'Reconciliation type',
+        'Itemised fee (GHS)',
+        'Income impact (GHS)',
+        'Expense impact (GHS)',
+        'Reporting category ID',
       ],
     ];
 
@@ -105,13 +110,18 @@ class ExportService {
         t.type.name,
         t.categoryId,
         t.provider.name,
-        WalletKey.forTransaction(t).label(const []),
+        _recordWalletLabel(t, overview),
         t.isManual ? 'Yes' : 'No',
         t.notes ?? '',
+        t.kindLabel,
+        t.feeAmount,
+        t.incomeImpact,
+        t.expenseImpact,
+        t.reportCategoryId,
       ]);
     }
 
-    final csvContent = const ListToCsvConverter().convert(
+    return const ListToCsvConverter().convert(
       rows
           .map(
             (row) => row
@@ -120,6 +130,26 @@ class ExportService {
           )
           .toList(),
     );
+
+  }
+
+  static String statementType(Transaction t) => t.kind == TransactionKind.ordinary
+      ? t.type.name.toUpperCase()
+      : '${t.type.name.toUpperCase()} / ${t.kindLabel}';
+
+  static String statementAmount(Transaction t) => 'GHS ${t.amount.toStringAsFixed(2)}'
+      + (t.feeAmount > 0 ? ' + fee GHS ${t.feeAmount.toStringAsFixed(2)}' : '');
+
+  Future<void> exportToCsv({
+    WalletKey? wallet,
+    Iterable<SmsSimOption> activeSims = const [],
+  }) async {
+    final records = await _db.getTransactions();
+    final overview = WalletOverview(records, activeSims: activeSims,
+        customAccounts: await _db.getCustomAccounts());
+    final List<Transaction> transactions = overview.recordsFor(wallet);
+
+    final csvContent = statementCsv(transactions, overview);
 
     await _share(utf8.encode(csvContent), 'csv');
   }
@@ -132,7 +162,8 @@ class ExportService {
     _pdfInProgress = true;
     try {
       final records = await _db.getTransactions();
-      final overview = WalletOverview(records, activeSims: activeSims);
+      final overview = WalletOverview(records, activeSims: activeSims,
+        customAccounts: await _db.getCustomAccounts());
       final transactions = overview.recordsFor(wallet);
       final categories = await _db.getCategories();
       final categoryMap = {for (final c in categories) c.id: c.name};
@@ -141,9 +172,9 @@ class ExportService {
         generatedDate: DateFormat('dd/MM/yyyy').format(DateTime.now()),
         walletLabel: wallet == null ? 'All Wallets' : overview.label(wallet),
         transactions: [for (final t in transactions) [
-          dateFormat.format(t.date), t.merchant, 'GHS ${t.amount.toStringAsFixed(2)}',
-          t.type.name.toUpperCase(), categoryMap[t.categoryId] ?? t.categoryId,
-          WalletKey.forTransaction(t).label(overview.sims),
+          dateFormat.format(t.date), t.merchant, statementAmount(t),
+          statementType(t), categoryMap[t.reportCategoryId] ?? t.reportCategoryId,
+          _recordWalletLabel(t, overview),
         ]],
         regularFont: await rootBundle.load('assets/fonts/Statement-Regular.ttf'),
         boldFont: await rootBundle.load('assets/fonts/Outfit-Bold.ttf'),

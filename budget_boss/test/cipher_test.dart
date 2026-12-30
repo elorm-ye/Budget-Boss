@@ -26,7 +26,7 @@ void main() {
         );
         await db.insert('categories', {'id': 'a', 'name': 'first launch'});
       }, (_, _, _) async => fail('unexpected upgrade'));
-      expect(await db.getVersion(), 4);
+      expect(await db.getVersion(), 5);
       await db.close();
       expect(
         String.fromCharCodes(File(path).readAsBytesSync()),
@@ -56,7 +56,7 @@ void main() {
       final original = sqlite3.open(path);
       // Android's previous sqflite backend may leave WAL mode enabled.
       expect(original.select('PRAGMA journal_mode=WAL').single.values.single, 'wal');
-      original.userVersion = 4;
+      original.userVersion = 5;
       const tables = [
         'transactions',
         'categories',
@@ -105,7 +105,7 @@ void main() {
     skip: Platform.environment['TEST_SQLCIPHER'] != '1',
   );
   test(
-    'migrate real v4 schema with balances, wallet assignment, budgets, savings and legacy SMS',
+    'migrate current v5 schema with balances, wallet assignment, budgets, savings and legacy SMS',
     () async {
       final dir = Directory.systemTemp.createTempSync();
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -125,6 +125,7 @@ void main() {
       await old.execute(
         "INSERT INTO wallet_balance_snapshots VALUES ('wallet2',99.50,12345)",
       );
+      await old.execute("INSERT INTO custom_accounts VALUES('csh','Cash',0,5000,0)");
       final rows = {
         for (final t in [
           'transactions',
@@ -132,6 +133,7 @@ void main() {
           'savings_goals',
           'wallet_balance_snapshots',
           'categories',
+          'custom_accounts',
         ])
           t: await old.query(t, orderBy: 'rowid'),
       };
@@ -152,12 +154,47 @@ void main() {
     skip: Platform.environment['TEST_SQLCIPHER'] != '1',
   );
 
+  test('encrypted v4 upgrades additively to v5 finance schema', () async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/wallet.db';
+    final old = sqlite3.open(path);
+    old.userVersion = 4;
+    old.execute("CREATE TABLE categories(id TEXT PRIMARY KEY,name TEXT,icon TEXT,color INTEGER,isCustom INTEGER,keywords TEXT)");
+    old.execute("INSERT INTO categories VALUES('cat_1','Food','restaurant',1,0,'')");
+    old.execute("CREATE TABLE transactions(id TEXT PRIMARY KEY,amount REAL,type INTEGER,categoryId TEXT,merchant TEXT,date TEXT,balance REAL,provider INTEGER,rawSms TEXT,smsSubscriptionId INTEGER,assignedWalletId TEXT,notes TEXT)");
+    old.execute("INSERT INTO transactions VALUES('old',14.35,0,'cat_1','Shop','2025-01-01',99.5,1,'legacy sms',42,'wallet2','note')");
+    old.execute("CREATE TABLE budgets(id TEXT PRIMARY KEY, amount REAL)");
+    old.execute("INSERT INTO budgets VALUES('budget',200)");
+    old.dispose();
+    migrateToCipher(path, key);
+    final secure = await openCipherWallet(path, key, (_, _) async => fail('recreated'),
+      (db, previous, next) async {
+        expect(previous, 4);
+        expect(next, 5);
+        await DatabaseService.upgradeFinanceSchema(db);
+      });
+    final record = (await secure.query('transactions')).single;
+    expect(record['amount'], 14.35);
+    expect(record['rawSms'], 'legacy sms');
+    expect(record['smsSubscriptionId'], 42);
+    expect(record['assignedWalletId'], 'wallet2');
+    expect(record['kind'], 0);
+    expect(record['feeAmount'], 0.0);
+    expect(record['linkedTransactionId'], isNull);
+    expect(await secure.getVersion(), 5);
+    expect((await secure.query('budgets')).single['amount'], 200);
+    expect((await secure.query('categories')).length, 2);
+    expect(await secure.query('custom_accounts'), isEmpty);
+    await secure.close();
+  }, skip: Platform.environment['TEST_SQLCIPHER'] != '1');
+
   test('unknown schema is never replaced', () {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = '${dir.path}/future.db';
     final db = sqlite3.open(path);
-    db.userVersion = 5;
+    db.userVersion = 6;
     db.dispose();
     final before = File(path).readAsBytesSync();
     expect(() => migrateToCipher(path, key), throwsStateError);

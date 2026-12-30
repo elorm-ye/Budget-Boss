@@ -417,6 +417,10 @@ void main() {
                 'CREATE TABLE transactions (id TEXT PRIMARY KEY, amount REAL NOT NULL, type INTEGER NOT NULL, categoryId TEXT NOT NULL, merchant TEXT NOT NULL, date TEXT NOT NULL, balance REAL, provider INTEGER NOT NULL, rawSms TEXT, notes TEXT, isManual INTEGER DEFAULT 0, categoryConfidence REAL DEFAULT 0.0, receiptPath TEXT, tags TEXT)',
               );
               await db.execute(
+                'CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, color INTEGER NOT NULL, parentId TEXT, isCustom INTEGER DEFAULT 0, keywords TEXT)',
+              );
+              await db.execute("INSERT INTO categories VALUES('cat_11','Income','account_balance',1,NULL,0,'')");
+              await db.execute(
                 'CREATE TABLE budgets (id TEXT PRIMARY KEY, spent REAL)',
               );
               await db.execute(
@@ -439,7 +443,9 @@ void main() {
         );
         final row = legacy.toMap()
           ..remove('smsSubscriptionId')
-          ..remove('assignedWalletId');
+          ..remove('assignedWalletId')
+          ..remove('kind')..remove('feeAmount')..remove('linkedTransactionId')
+          ..remove('impactCategoryId')..remove('impactMerchant');
         await old.insert('transactions', row);
         await old.insert('budgets', {'id': 'budget', 'spent': 33.0});
         await old.insert('savings_goals', {
@@ -453,6 +459,9 @@ void main() {
         expect(loaded.single.id, 'legacy');
         expect(loaded.single.smsSubscriptionId, isNull);
         expect(loaded.single.amount, 20);
+        expect(loaded.single.kind, TransactionKind.ordinary);
+        expect(loaded.single.feeAmount, 0);
+        expect(await upgraded.query('custom_accounts'), isEmpty);
         expect((await upgraded.query('budgets')).single['spent'], 33.0);
         expect(
           (await upgraded.query('savings_goals')).single['currentAmount'],
