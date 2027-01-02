@@ -52,6 +52,7 @@ class DatabaseService {
           await upgradeFinanceSchema(db);
         }
         if (oldVersion < 6) await upgradeReceiptSchema(db);
+        if (oldVersion < 7) await upgradeBalanceHistorySchema(db);
       },
     );
   }
@@ -134,6 +135,7 @@ class DatabaseService {
 
 
     await _createBalanceSnapshots(db);
+    await upgradeBalanceHistorySchema(db);
     await _createFinanceTables(db);
     await _createReceiptIndexes(db);
     await _seedCategories(db);
@@ -261,6 +263,23 @@ class DatabaseService {
     ''');
   }
 
+  /// Retain historical balance-only notices for month boundary reporting.
+  /// The existing latest-snapshot table is preserved for current balances.
+  static Future<void> upgradeBalanceHistorySchema(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS wallet_balance_history (
+        walletId TEXT NOT NULL,
+        balance REAL NOT NULL,
+        reportedAt INTEGER NOT NULL,
+        PRIMARY KEY(walletId, reportedAt)
+      )
+    ''');
+    await db.execute('''
+      INSERT OR IGNORE INTO wallet_balance_history(walletId, balance, reportedAt)
+      SELECT walletId, balance, reportedAt FROM wallet_balance_snapshots
+    ''');
+  }
+
   Future<bool> saveBalanceSnapshot(WalletBalanceSnapshot snapshot) async {
     if (snapshot.wallet.provider == MomoProvider.unknown ||
         !snapshot.balance.isFinite || snapshot.balance < 0) return false;
@@ -269,17 +288,25 @@ class DatabaseService {
       final existing = await txn.query('wallet_balance_snapshots',
           columns: ['reportedAt'], where: 'walletId = ?', whereArgs: [snapshot.wallet.id]);
       final date = snapshot.date.millisecondsSinceEpoch;
-      if (existing.isNotEmpty && (existing.first['reportedAt'] as int) >= date) return false;
-      await txn.insert('wallet_balance_snapshots', {
-        'walletId': snapshot.wallet.id, 'balance': snapshot.balance, 'reportedAt': date,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      final row = {'walletId': snapshot.wallet.id, 'balance': snapshot.balance, 'reportedAt': date};
+      final known = await txn.query('wallet_balance_history', columns: ['walletId'],
+          where: 'walletId = ? AND reportedAt = ?', whereArgs: [snapshot.wallet.id, date]);
+      if (known.isEmpty) {
+        await txn.insert('wallet_balance_history', row, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      if (existing.isNotEmpty && (existing.first['reportedAt'] as int) >= date) {
+        return known.isEmpty;
+      }
+      await txn.insert('wallet_balance_snapshots', row, conflictAlgorithm: ConflictAlgorithm.replace);
       return true;
     });
   }
 
-  Future<List<WalletBalanceSnapshot>> getBalanceSnapshots() async {
+  Future<List<WalletBalanceSnapshot>> getBalanceSnapshots({bool includeHistory = false}) async {
     final db = await database;
-    final rows = await db.query('wallet_balance_snapshots');
+    final rows = includeHistory
+        ? await db.rawQuery('SELECT walletId, balance, reportedAt FROM wallet_balance_history UNION SELECT walletId, balance, reportedAt FROM wallet_balance_snapshots')
+        : await db.query('wallet_balance_snapshots');
     final result = <WalletBalanceSnapshot>[];
     for (final row in rows) {
       final key = WalletKey.fromId(row['walletId'] as String);

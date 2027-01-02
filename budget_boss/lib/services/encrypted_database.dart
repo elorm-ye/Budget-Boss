@@ -63,7 +63,7 @@ void migrateToCipher(String path, String hex) {
       _trace('migration_integrity');
       _check(db);
       version = db.userVersion;
-      if (version < 1 || version > 6) throw StateError('Unsupported schema');
+      if (version < 1 || version > 7) throw StateError('Unsupported schema');
       _trace('migration_journal');
       // Android may persist WAL mode even after the old process exits.
       // The checkpoint must finish before replacing the SQLite file.
@@ -182,7 +182,7 @@ Future<Database> openWallet(
   OnDatabaseVersionChangeFn upgrade,
 ) async {
   if (!Platform.isAndroid) {
-    return openDatabase(path, version: 6, onCreate: create, onUpgrade: upgrade);
+    return openDatabase(path, version: 7, onCreate: create, onUpgrade: upgrade);
   }
   var stage = 'directory';
   try {
@@ -225,7 +225,7 @@ Future<Database> openCipherWallet(
   return factory.openDatabase(
     path,
     options: OpenDatabaseOptions(
-      version: 6,
+      version: 7,
       singleInstance: false,
       onConfigure: (db) async {
         _trace('configure');

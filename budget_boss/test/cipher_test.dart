@@ -26,7 +26,7 @@ void main() {
         );
         await db.insert('categories', {'id': 'a', 'name': 'first launch'});
       }, (_, _, _) async => fail('unexpected upgrade'));
-      expect(await db.getVersion(), 6);
+      expect(await db.getVersion(), 7);
       await db.close();
       expect(
         String.fromCharCodes(File(path).readAsBytesSync()),
@@ -56,7 +56,7 @@ void main() {
       final original = sqlite3.open(path);
       // Android's previous sqflite backend may leave WAL mode enabled.
       expect(original.select('PRAGMA journal_mode=WAL').single.values.single, 'wal');
-      original.userVersion = 6;
+      original.userVersion = 7;
       const tables = [
         'transactions',
         'categories',
@@ -105,7 +105,7 @@ void main() {
     skip: Platform.environment['TEST_SQLCIPHER'] != '1',
   );
   test(
-    'migrate current v6 schema with balances, wallet assignment, budgets, savings and legacy SMS',
+    'migrate current v7 schema with balances, wallet assignment, budgets, savings and legacy SMS',
     () async {
       final dir = Directory.systemTemp.createTempSync();
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -154,7 +154,7 @@ void main() {
     skip: Platform.environment['TEST_SQLCIPHER'] != '1',
   );
 
-  test('encrypted v4 upgrades additively through v6', () async {
+  test('encrypted v4 upgrades additively through v7', () async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = '${dir.path}/wallet.db';
@@ -171,11 +171,13 @@ void main() {
     final secure = await openCipherWallet(path, key, (_, _) async => fail('recreated'),
       (db, previous, next) async {
         expect(previous, 4);
-        expect(next, 6);
+        expect(next, 7);
         await DatabaseService.upgradeFinanceSchema(db);
         // The old fixture lacks the isManual column of the actual v4 schema.
         await db.execute("ALTER TABLE transactions ADD COLUMN isManual INTEGER DEFAULT 0");
         await DatabaseService.upgradeReceiptSchema(db);
+        await db.execute('CREATE TABLE wallet_balance_snapshots(walletId TEXT PRIMARY KEY, balance REAL NOT NULL, reportedAt INTEGER NOT NULL)');
+        await DatabaseService.upgradeBalanceHistorySchema(db);
       });
     final record = (await secure.query('transactions')).single;
     expect(record['amount'], 14.35);
@@ -185,7 +187,7 @@ void main() {
     expect(record['kind'], 0);
     expect(record['feeAmount'], 0.0);
     expect(record['linkedTransactionId'], isNull);
-    expect(await secure.getVersion(), 6);
+    expect(await secure.getVersion(), 7);
     expect((await secure.query('budgets')).single['amount'], 200);
     expect((await secure.query('categories')).length, 2);
     expect(await secure.query('custom_accounts'), isEmpty);
@@ -207,8 +209,10 @@ void main() {
     final secure = await openCipherWallet(path, key, (_, _) async => fail('recreated'),
       (db, previous, next) async {
         expect(previous, 5);
-        expect(next, 6);
+        expect(next, 7);
         await DatabaseService.upgradeReceiptSchema(db);
+        await db.execute('CREATE TABLE wallet_balance_snapshots(walletId TEXT PRIMARY KEY, balance REAL NOT NULL, reportedAt INTEGER NOT NULL)');
+        await DatabaseService.upgradeBalanceHistorySchema(db);
       });
     final retained = (await secure.query('transactions')).single;
     expect(retained['id'], 'keep');
@@ -220,12 +224,36 @@ void main() {
     await secure.close();
   }, skip: Platform.environment['TEST_SQLCIPHER'] != '1');
 
+  test('encrypted v6 migration copies the prior balance snapshot without changing financial rows', () async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final path = '${dir.path}/wallet.db';
+    final old = sqlite3.open(path);
+    old.userVersion = 6;
+    old.execute("CREATE TABLE wallet_balance_snapshots(walletId TEXT PRIMARY KEY, balance REAL NOT NULL, reportedAt INTEGER NOT NULL)");
+    old.execute("INSERT INTO wallet_balance_snapshots VALUES('mtn:17',12.53,1000)");
+    old.execute("CREATE TABLE transactions(id TEXT PRIMARY KEY, amount REAL, smsReceiptKey TEXT)");
+    old.execute("INSERT INTO transactions VALUES('record',5,'existing-key')");
+    old.dispose();
+    migrateToCipher(path, key);
+    final secure = await openCipherWallet(path, key, (_, _) async => fail('recreated'),
+      (db, previous, next) async {
+        expect(previous, 6);
+        expect(next, 7);
+        await DatabaseService.upgradeBalanceHistorySchema(db);
+      });
+    expect(await secure.query('wallet_balance_history'), await secure.query('wallet_balance_snapshots'));
+    expect((await secure.query('transactions')).single['smsReceiptKey'], 'existing-key');
+    expect(await secure.getVersion(), 7);
+    await secure.close();
+  }, skip: Platform.environment['TEST_SQLCIPHER'] != '1');
+
   test('unknown schema is never replaced', () {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
     final path = '${dir.path}/future.db';
     final db = sqlite3.open(path);
-    db.userVersion = 7;
+    db.userVersion = 8;
     db.dispose();
     final before = File(path).readAsBytesSync();
     expect(() => migrateToCipher(path, key), throwsStateError);

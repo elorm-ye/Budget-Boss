@@ -93,7 +93,12 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // Opening balance adds a row: scroll as a user would on a short phone.
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -180));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('See All'));
+      await tester.pumpAndSettle();
+      expect(find.text('See All').hitTestable(), findsOneWidget);
       await tester.tap(find.text('See All'));
       await tester.pumpAndSettle();
       expect(find.text('Transactions'), findsOneWidget);
@@ -130,6 +135,8 @@ void main() {
       await tester.runAsync(() async => GoogleFonts.pendingFonts());
       await tester.pumpAndSettle();
       expect(find.text('GH₵ 150.00'), findsOneWidget);
+      expect(find.text('GH₵ 135.00'), findsOneWidget);
+      expect(find.textContaining('MoMo opening balance'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wallet-view-selector')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Telecel Cash').last);
@@ -139,6 +146,7 @@ void main() {
         const WalletKey.carrier(MomoProvider.vodafone),
       );
       expect(find.text('GH₵ 50.00'), findsOneWidget);
+      expect(find.text('GH₵ 55.00'), findsOneWidget);
       await tester.tap(find.text('Activity'));
       await tester.pumpAndSettle();
       expect(find.text('Telecel sample'), findsOneWidget);
