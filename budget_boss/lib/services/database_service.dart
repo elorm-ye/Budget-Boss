@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'encrypted_database.dart';
+import 'sms_parser_service.dart';
 import 'package:sqflite/sqflite.dart' hide Transaction;
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
@@ -50,6 +51,7 @@ class DatabaseService {
         if (oldVersion < 5) {
           await upgradeFinanceSchema(db);
         }
+        if (oldVersion < 6) await upgradeReceiptSchema(db);
       },
     );
   }
@@ -78,6 +80,7 @@ class DatabaseService {
         balance REAL,
         provider INTEGER NOT NULL,
         rawSms TEXT,
+        smsReceiptKey TEXT,
         smsSubscriptionId INTEGER,
         assignedWalletId TEXT,
         notes TEXT,
@@ -132,6 +135,7 @@ class DatabaseService {
 
     await _createBalanceSnapshots(db);
     await _createFinanceTables(db);
+    await _createReceiptIndexes(db);
     await _seedCategories(db);
   }
 
@@ -144,6 +148,60 @@ class DatabaseService {
     await db.execute('ALTER TABLE transactions ADD COLUMN impactCategoryId TEXT');
     await db.execute('ALTER TABLE transactions ADD COLUMN impactMerchant TEXT');
     await _createFinanceTables(db);
+  }
+
+  static Future<void> _createReceiptIndexes(DatabaseExecutor db) async {
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_mtn_receipt_key ON transactions(provider, smsReceiptKey, smsSubscriptionId)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sms_fingerprint ON transactions(provider, rawSms)');
+  }
+
+  /// Additive: existing IDs, categories, links and financial rows are retained.
+  /// Raw legacy messages (before hashing was introduced) can be indexed now;
+  /// hashed older receipts are recovered only by an exact inbox fingerprint.
+  static Future<void> upgradeReceiptSchema(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE transactions ADD COLUMN smsReceiptKey TEXT');
+    await _createReceiptIndexes(db);
+    final rows = await db.query('transactions', columns: ['id', 'rawSms'],
+      where: 'provider = ? AND isManual = 0 AND rawSms IS NOT NULL AND rawSms NOT LIKE ?',
+      whereArgs: [MomoProvider.mtn.index, 'sha256:%']);
+    for (final row in rows) {
+      final body = row['rawSms'] as String;
+      final parsed = SmsParserService.instance.parseSms(body, 'MobileMoney');
+      final key = parsed == null ? null : SmsParserService.mtnReceiptKey(body, parsed.type);
+      if (key != null) {
+        await db.update('transactions', {'smsReceiptKey': key},
+          where: 'id = ?', whereArgs: [row['id']]);
+      }
+    }
+  }
+
+  // Never bind a different known subscription. If Android cannot identify a
+  // SIM, retain the existing conservative unknown-SIM behavior.
+  static String _receiptSimClause(int? subscription) => subscription == null
+      ? '' : ' AND (smsSubscriptionId = ? OR smsSubscriptionId IS NULL)';
+
+  static Future<void> _bindExistingMtnReceipt(
+    DatabaseExecutor txn, String body, String key, int? subscription,
+  ) async {
+    await txn.update('transactions', {'smsReceiptKey': key},
+      where: 'provider = ? AND isManual = 0 AND smsReceiptKey IS NULL AND '
+          '(rawSms = ? OR rawSms = ?)${_receiptSimClause(subscription)}',
+      whereArgs: [MomoProvider.mtn.index, _fingerprint(body), body,
+        if (subscription != null) subscription]);
+  }
+
+  /// Before importing variants from an inbox, recover identities for existing
+  /// records in one transaction. This covers an older hash-only receipt even
+  /// when the promotional or reformatted copy appears first in the inbox.
+  Future<void> indexExistingMtnReceipts(
+    Iterable<(String, String, int?)> receipts,
+  ) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final (body, key, subscription) in receipts) {
+        await _bindExistingMtnReceipt(txn, body, key, subscription);
+      }
+    });
   }
 
   static Future<void> _createFinanceTables(DatabaseExecutor db) async {
@@ -318,6 +376,20 @@ class DatabaseService {
       await _validateCustomWallet(txn, transaction.assignedWalletId);
     }
       final rawSms = transaction.rawSms;
+      final parsedMtn = rawSms != null && !transaction.isManual &&
+          transaction.provider == MomoProvider.mtn
+          ? SmsParserService.instance.parseSms(rawSms, 'MobileMoney') : null;
+      final receiptKey = parsedMtn != null
+          ? SmsParserService.mtnReceiptKey(parsedMtn.rawSms, parsedMtn.type) : null;
+      if (receiptKey != null) {
+        final subscription = transaction.smsSubscriptionId;
+        await _bindExistingMtnReceipt(txn, parsedMtn!.rawSms, receiptKey, subscription);
+        final existingReceipt = await txn.query('transactions', columns: ['id'],
+          where: 'provider = ? AND isManual = 0 AND smsReceiptKey = ?${_receiptSimClause(subscription)}',
+          whereArgs: [MomoProvider.mtn.index, receiptKey,
+            if (subscription != null) subscription], limit: 1);
+        if (existingReceipt.isNotEmpty) return false;
+      }
       if (rawSms != null) {
         final date = transaction.date;
         final subscription = transaction.smsSubscriptionId;
@@ -342,7 +414,10 @@ class DatabaseService {
       final existing = await txn.query('transactions', columns: ['id'],
           where: 'id = ?', whereArgs: [transaction.id], limit: 1);
       if (existing.isNotEmpty) return false;
-      await txn.insert('transactions', _stored(transaction));
+      await txn.insert('transactions', {
+        ..._stored(transaction),
+        if (receiptKey != null) 'smsReceiptKey': receiptKey,
+      });
       await _recalculate(txn);
       return true;
   }
