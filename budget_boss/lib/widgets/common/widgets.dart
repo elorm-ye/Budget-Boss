@@ -85,6 +85,10 @@ class BalanceCard extends StatelessWidget {
   final double income;
   final String balanceTitle;
   final String? balanceNote;
+  final String? openingLabel;
+  final double? openingBalance;
+  final String? openingNote;
+  final String? monthLabel;
 
   const BalanceCard({
     super.key,
@@ -93,6 +97,10 @@ class BalanceCard extends StatelessWidget {
     required this.income,
     this.balanceTitle = 'Latest MoMo Balance',
     this.balanceNote,
+    this.openingLabel,
+    this.openingBalance,
+    this.openingNote,
+    this.monthLabel,
   });
 
   @override
@@ -151,6 +159,28 @@ class BalanceCard extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
+                    ],
+                    if (openingLabel != null) ...[
+                      const SizedBox(height: 12),
+                      const Divider(color: Color(0x55FFFFFF), height: 1),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(child: Text(
+                            '$openingLabel${monthLabel == null ? '' : ' • $monthLabel'}',
+                            style: const TextStyle(color: Color(0xFFE6F1FF), fontSize: 12),
+                          )),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight,
+                              child: Text(openingBalance == null ? 'Unknown' : 'GH₵ ${openingBalance!.toStringAsFixed(2)}',
+                                style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (openingNote != null)
+                        Text(openingNote!, style: const TextStyle(color: Color(0xFFE2EFFF), fontSize: 11)),
                     ],
                   ],
                 ),

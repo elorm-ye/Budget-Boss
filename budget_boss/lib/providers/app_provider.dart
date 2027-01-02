@@ -142,7 +142,7 @@ class AppProvider extends ChangeNotifier {
     final monthEnd = DateTime(now.year, now.month + 1, 1).subtract(const Duration(microseconds: 1));
 
     _transactions = await _db.getTransactions();
-    _balanceSnapshots = await _db.getBalanceSnapshots();
+    _balanceSnapshots = await _db.getBalanceSnapshots(includeHistory: true);
     _customAccounts = await _db.getCustomAccounts();
     try { _activeWalletSims = await SmsSourceService.instance.activeSubscriptions(); } catch (_) { _activeWalletSims = []; }
     _selectedWallet = selectedWallet;

@@ -41,7 +41,9 @@ class DashboardScreen extends StatelessWidget {
         final selected = provider.selectedWallet;
         final records = overview.recordsFor(selected);
         final recent = records.take(10).toList();
-        final monthly = overview.monthly(selected);
+        final now = DateTime.now();
+        final monthly = overview.monthly(selected, now: now);
+        final opening = overview.openingBalance(selected, now: now);
         final receipt = selected == null ? null : overview.latestReportedBalance(selected);
         final balance = selected == null ? overview.combinedReportedBalance : selected.isCustom ? overview.accountBalance(selected) : receipt?.balance;
         final balanceNote = selected == null
@@ -120,6 +122,10 @@ class DashboardScreen extends StatelessWidget {
                   balanceNote: balanceNote,
                   spending: monthly.expenses,
                   income: monthly.income,
+                  openingLabel: selected == null ? 'MoMo opening balance' : 'Opening balance',
+                  openingBalance: opening.amount,
+                  openingNote: opening.note,
+                  monthLabel: DateFormat('MMMM').format(now),
                 ),
               ),
 

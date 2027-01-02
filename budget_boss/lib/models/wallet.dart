@@ -79,6 +79,25 @@ class WalletBalanceSnapshot {
   const WalletBalanceSnapshot(this.wallet, this.balance, this.date);
 }
 
+/// Opening balance is separate from income and spending. A null or partial
+/// balance is never silently treated as zero. MoMo is based on recorded SMS,
+/// not a live provider statement; managed accounts use their local ledger.
+class MonthOpeningBalance {
+  final double? amount;
+  final int knownWallets;
+  final int expectedWallets;
+  final bool estimated;
+  const MonthOpeningBalance(this.amount, this.knownWallets, this.expectedWallets,
+      {this.estimated = false});
+
+  bool get partial => knownWallets < expectedWallets;
+  String get note {
+    if (amount == null) return 'No opening balance available';
+    if (partial) return '$knownWallets of $expectedWallets wallets known • ${estimated ? 'partial estimate' : 'partial'}';
+    return estimated ? 'Estimate from saved MoMo receipts' : 'Calculated from the account ledger';
+  }
+}
+
 /// Current Android subscription IDs can change after SIM swaps or restore.
 /// Group historical profiles without changing their stored transaction IDs.
 /// If active subscriptions cannot all be resolved, report at most one balance
@@ -284,6 +303,92 @@ class WalletOverview {
     final balances = identified.map(_currentBalance).whereType<WalletBalanceSnapshot>().map((s) => s.balance);
     if (balances.isEmpty) return null;
     return (balances.fold<double>(0, (a, b) => a + b) * 100).round() / 100;
+  }
+
+  /// Carry balances into a new calendar month without inventing any income.
+  /// Never add an inactive/unknown SIM to the current combined total.
+  MonthOpeningBalance openingBalance(WalletKey? selected, {DateTime? now}) {
+    final today = (now ?? DateTime.now()).toLocal();
+    final start = DateTime(today.year, today.month);
+    final keys = selected == null ? identified : [canonicalKey(selected)];
+    var count = 0, sum = 0;
+    var estimated = false;
+    for (final key in keys) {
+      final account = customAccount(key);
+      int? pesewas;
+      if (account != null) {
+        pesewas = account.openingPesewas + recordsFor(key)
+            .where((t) => t.date.isBefore(start))
+            .fold<int>(0, (total, t) => total + (t.balanceImpact * 100).round());
+      } else {
+        pesewas = _momoOpening(key, start, today);
+        if (pesewas != null) estimated = true;
+      }
+      if (pesewas != null) {
+        count++;
+        sum += pesewas;
+      }
+    }
+    return MonthOpeningBalance(count == 0 ? null : sum / 100, count,
+        keys.length, estimated: estimated);
+  }
+
+  int? _momoOpening(WalletKey key, DateTime start, DateTime now) {
+    if (key.provider == MomoProvider.unknown || key.isCustom) return null;
+    final exact = _hasExactBalance(key);
+    // Current verified SIMs need exact evidence, rather than inheriting a
+    // balance from an old SIM profile that happens to share the same network.
+    if (activeSimsVerified && _current.contains(key) && !exact) return null;
+    bool eligible(WalletKey raw) => _eligible(key, raw) && (!exact || raw == key);
+    final records = (_groups[key] ?? const <Transaction>[]).where((t) =>
+        !t.isManual && t.kind != TransactionKind.pending &&
+        t.amount.isFinite && t.amount > 0 && t.feeAmount.isFinite &&
+        eligible(WalletKey.forTransaction(t)) && !t.date.isAfter(now)).toList()
+      ..sort((a,b) => a.date.compareTo(b.date));
+    final reports = <WalletBalanceSnapshot>[
+      for (final t in records)
+        if (t.balance != null && t.balance!.isFinite && t.balance! >= 0)
+          WalletBalanceSnapshot(WalletKey.forTransaction(t), t.balance!, t.date),
+      for (final s in _snapshots[key] ?? const <WalletBalanceSnapshot>[])
+        if (eligible(s.wallet) && !s.date.isAfter(now)) s,
+    ]..sort((a,b) => a.date.compareTo(b.date));
+
+    // Prefer the last known pre-month balance, including historical balance-only
+    // messages. If any subsequent activity used another raw SIM profile, do
+    // not infer amounts across the two physical accounts.
+    final latest = reports.lastOrNull;
+    final before = reports.where((s) => s.date.isBefore(start) &&
+        s.wallet == latest?.wallet).lastOrNull;
+    if (before != null) {
+      if (reports.any((s) => s.wallet == before.wallet &&
+          s.date.isAtSameMomentAs(before.date) && s.balance != before.balance)) return null;
+      final movements = records.where((t) => t.date.isAfter(before.date) &&
+          t.date.isBefore(start)).toList();
+      if (movements.any((t) => WalletKey.forTransaction(t) != before.wallet)) {
+        return null;
+      }
+      final value = (before.balance * 100).round() + movements.fold<int>(0,
+          (total, t) => total + (t.balanceImpact * 100).round());
+      return value >= 0 ? value : null;
+    }
+
+    // If there is no older report, roll back the earliest current-month
+    // completed receipt carrying a post-transaction balance. Do not use a
+    // pending balance-only notice to reverse unposted movements.
+    final first = records.where((t) => !t.date.isBefore(start) &&
+        t.balance != null && t.balance!.isFinite && t.balance! >= 0 &&
+        WalletKey.forTransaction(t) == latest?.wallet).firstOrNull;
+    if (first == null) return null;
+    final raw = WalletKey.forTransaction(first);
+    final movements = records.where((t) => !t.date.isBefore(start) &&
+        !t.date.isAfter(first.date)).toList();
+    if (movements.any((t) => WalletKey.forTransaction(t) != raw) ||
+        movements.where((t) => t.date.isAtSameMomentAs(first.date)).length != 1) {
+      return null;
+    }
+    final value = (first.balance! * 100).round() - movements.fold<int>(0,
+        (total, t) => total + (t.balanceImpact * 100).round());
+    return value >= 0 ? value : null;
   }
 
   String get balanceSummary => activeSimsVerified

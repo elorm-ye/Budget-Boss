@@ -130,6 +130,8 @@ void main() {
       await tester.runAsync(() async => GoogleFonts.pendingFonts());
       await tester.pumpAndSettle();
       expect(find.text('GH₵ 150.00'), findsOneWidget);
+      expect(find.text('GH₵ 135.00'), findsOneWidget);
+      expect(find.textContaining('MoMo opening balance'), findsOneWidget);
       await tester.tap(find.byKey(const Key('wallet-view-selector')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Telecel Cash').last);
@@ -139,6 +141,7 @@ void main() {
         const WalletKey.carrier(MomoProvider.vodafone),
       );
       expect(find.text('GH₵ 50.00'), findsOneWidget);
+      expect(find.text('GH₵ 55.00'), findsOneWidget);
       await tester.tap(find.text('Activity'));
       await tester.pumpAndSettle();
       expect(find.text('Telecel sample'), findsOneWidget);
