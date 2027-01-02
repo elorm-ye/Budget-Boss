@@ -93,7 +93,12 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      // Opening balance adds a row: scroll as a user would on a short phone.
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -180));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('See All'));
+      await tester.pumpAndSettle();
+      expect(find.text('See All').hitTestable(), findsOneWidget);
       await tester.tap(find.text('See All'));
       await tester.pumpAndSettle();
       expect(find.text('Transactions'), findsOneWidget);
