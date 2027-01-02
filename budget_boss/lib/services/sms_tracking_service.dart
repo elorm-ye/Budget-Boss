@@ -291,6 +291,28 @@ Future<SmsImportReport> ingestSelectedInboxReport(
   if (!source.canSave) throw StateError('Select a valid SMS source first');
   int rows = 0, recognised = 0, parseable = 0, imported = 0, balanceUpdates = 0;
   final parser = SmsParserService.instance;
+  // Recover existing hash-only receipt IDs before attempting any inserts,
+  // regardless of the inbox order. Only validated and selected SMS qualify.
+  final identities = <(String, String, int?)>[];
+  for (final message in messages) {
+    if (!source.accepts(message.subscriptionId) || message.date == null) continue;
+    final body = message.body, sender = message.address;
+    if (body == null || sender == null ||
+        parser.detectProvider(sender) != MomoProvider.mtn) continue;
+    final parsed = parser.parseSms(body, sender);
+    if (parsed == null) continue;
+    final key = SmsParserService.mtnReceiptKey(body, parsed.type);
+    if (key != null) {
+      identities.add((body, key, normalizeSmsSubscriptionId(message.subscriptionId)));
+    }
+  }
+  // The source can change while the inbox is being read. Recheck it before
+  // associating identities, just as the foreground importer does on insert.
+  final currentSource = await SmsSourceService.instance.readSelection();
+  final selectedIdentities = identities.where((entry) => currentSource.accepts(entry.$3)).toList();
+  if (selectedIdentities.isNotEmpty) {
+    await DatabaseService().indexExistingMtnReceipts(selectedIdentities);
+  }
   for (final message in messages) {
     if (!source.accepts(message.subscriptionId)) continue;
     rows++;

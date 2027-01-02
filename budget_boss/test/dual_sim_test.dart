@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:budget_boss/services/sms_parser_service.dart';
 import 'package:another_telephony/telephony.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,6 +189,96 @@ void main() {
         provider.dispose();
       },
     );
+    // Fictional receipts use the two observed MTN formats, with no private
+    // recipient names or real transaction IDs.
+    String shortMtn(String id, {String amount = '16.00'}) =>
+        'Payment made for GHS $amount to EXAMPLE SHOP. Current Balance: GHS 17.77. Available Balance: GHS 17.77. Reference: example. Transaction ID: $id. Fee charged: GHS 0.00 TAX charged: GHS 0.00.';
+    String longMtn(String id, {String amount = '16.00'}) =>
+        'Payment made for GHS $amount to EXAMPLE SHOP Current Balance: GHS 17.77 . Available Balance: GHS 17.77. Reference: example. Transaction ID: $id. Fee charged: GHS0.00 Tax charged: 0. Download the MoMo App for a Faster & Easier Experience. Click here: https://mtnmymomo.onelink.me/XJOt/MoMo';
+
+    test('MTN variants in either order, long-delayed repeats and re-imports count once', () async {
+      final provider = AppProvider();
+      await provider.initialize();
+      final now = DateTime.now();
+      final source = await SmsSourceService.instance.readSelection();
+      final messages = [
+        inboxMessage(42, now, sender: 'MobileMoney', body: longMtn('12345678901')),
+        inboxMessage(42, now.add(const Duration(hours: 3)), sender: 'MobileMoney', body: shortMtn('12345678901')),
+        inboxMessage(42, now, sender: 'MobileMoney', body: shortMtn('12345678902', amount: '23.00')),
+        inboxMessage(42, now.add(const Duration(hours: 3)), sender: 'MobileMoney', body: longMtn('12345678902', amount: '23.00')),
+      ];
+      final first = await ingestSelectedInboxReport(provider, messages, source);
+      expect(first.parseable, 4);
+      expect(first.imported, 2);
+      expect(await db.getTotalSpending(), 39);
+      expect((await ingestSelectedInboxReport(provider, messages.reversed, source)).imported, 0);
+      await db.close();
+      await backgroundMessageHandler(liveMessage(42, now.add(const Duration(days: 1)),
+        sender: 'MobileMoney', body: shortMtn('12345678901')));
+      expect(await db.getTransactionCount(), 2);
+      expect(await db.getTotalSpending(), 39);
+      final rows = await (await db.database).query('transactions');
+      expect(rows.every((row) => (row['smsReceiptKey'] as String).length == 64), isTrue);
+      expect(rows.every((row) => (row['rawSms'] as String).startsWith('sha256:')), isTrue);
+      provider.dispose();
+    });
+
+    test('MTN receipt IDs do not merge separate IDs, directions or known SIMs', () async {
+      final provider = AppProvider();
+      await provider.initialize();
+      await SmsSourceService.instance.saveSelection(const SmsSourceSelection.all());
+      final now = DateTime.now();
+      Future<Transaction?> record(String body, int? sim) =>
+          provider.processSms(body, 'MobileMoney', timestamp: now, subscriptionId: sim);
+      expect(await record(shortMtn('12345678901'), 17), isNotNull);
+      expect(await record(shortMtn('12345678901'), 42), isNotNull);
+      expect(await record(longMtn('12345678901'), null), isNull);
+      expect(await record(shortMtn('12345678902'), 42), isNotNull);
+      expect(await record('You have received GHS16.00 from Example. Current Balance: GHS33.77. Transaction ID: 12345678901.', 42), isNotNull);
+      expect(await db.getTransactionCount(), 4);
+      expect(await db.getTotalSpending(), 48);
+      expect(await db.getTotalIncome(), 16);
+      provider.dispose();
+    });
+
+    test('preflight recovers hash-only legacy receipt regardless of inbox order and preserves annotations', () async {
+      final provider = AppProvider();
+      await provider.initialize();
+      final now = DateTime.now();
+      final body = shortMtn('12345678901');
+      // Simulate a v5 row: only full-body digest, not the receipt ID.
+      final hash = 'sha256:${sha256.convert(utf8.encode(body))}';
+      await (await db.database).insert('transactions', Transaction(
+        id: 'legacy', amount: 16, type: TransactionType.debit, categoryId: 'cat_1',
+        merchant: 'My edited shop', date: now, rawSms: hash, provider: MomoProvider.mtn,
+        smsSubscriptionId: 42, notes: 'Keep this note', balance: 17.77,
+      ).toMap());
+      final source = await SmsSourceService.instance.readSelection();
+      final report = await ingestSelectedInboxReport(provider, [
+        inboxMessage(42, now.add(const Duration(hours: 2)), sender: 'MobileMoney', body: longMtn('12345678901')),
+        inboxMessage(42, now, sender: 'MobileMoney', body: body),
+      ], source);
+      expect(report.imported, 0);
+      final retained = (await db.getTransactions()).single;
+      expect(retained.id, 'legacy');
+      expect(retained.merchant, 'My edited shop');
+      expect(retained.notes, 'Keep this note');
+      expect(await db.getTotalSpending(), 16);
+      provider.dispose();
+    });
+
+    test('MTN promo exception does not weaken unsafe-link or failure filtering', () {
+      final parser = SmsParserService.instance;
+      final valid = longMtn('12345678901');
+      expect(parser.parseSms(valid, 'MobileMoney')?.amount, 16);
+      expect(parser.parseSms(valid.replaceFirst('GHS0.00 Tax', 'GHS0.50 Tax'), 'MobileMoney')?.feeAmount, .50);
+      expect(parser.parseSms(valid, 'T-CASH'), isNull);
+      expect(parser.parseSms(valid.replaceFirst('mtnmymomo.onelink.me', 'example.com'), 'MobileMoney'), isNull);
+      expect(parser.parseSms('$valid https://example.com', 'MobileMoney'), isNull);
+      expect(parser.parseSms(valid.replaceFirst('Payment made', 'Failed payment made'), 'MobileMoney'), isNull);
+      expect(parser.parseSms(valid.replaceFirst('Reference: example.', 'Reference: OTP.'), 'MobileMoney'), isNull);
+    });
+
     test(
       'Telecel T-CASH receipt imports only from SIM 2 and deduplicates',
       () async {

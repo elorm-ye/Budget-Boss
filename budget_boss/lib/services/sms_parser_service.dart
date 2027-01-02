@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import '../models/transaction.dart';
 import '../core/constants/app_constants.dart';
 
@@ -55,14 +57,39 @@ class SmsParserService {
     caseSensitive: false,
   );
 
+  // Strip only the exact, observed MTN promotional suffix, never a general
+  // URL or arbitrary trailing text. Sender, completed-payment and security
+  // checks still apply to the entire remaining receipt. No URL is opened.
+  static final _mtnPromo = RegExp(
+    r'\s*Download the MoMo App for a Faster & Easier Experience\. Click here:\s*https://mtnmymomo\.onelink\.me/XJOt/MoMo\s*$',
+    caseSensitive: false,
+  );
+  static final _mtnId = RegExp(
+    r'\bTransaction\s+ID\s*:\s*([0-9]{6,30})(?=\s*(?:[.;]|$))',
+    caseSensitive: false,
+  );
+
+  /// An explicit MTN receipt ID, not a merchant/amount/time similarity guess.
+  /// Hash it with the original direction; never persist the actual ID.
+  static String? mtnReceiptKey(String body, TransactionType type) {
+    final matches = _mtnId.allMatches(body).toList();
+    if (matches.length != 1) return null;
+    final id = matches.single.group(1)!;
+    return sha256.convert(utf8.encode('mtn-receipt-v1:${type.index}:$id')).toString();
+  }
+
   ParsedTransaction? parseSms(
     String body,
     String sender, {
     DateTime? timestamp,
   }) {
     final provider = detectProvider(sender);
-    if (provider == MomoProvider.unknown || body.length > 4096 || _unsafe.hasMatch(body) || _notCompleted.hasMatch(body))
-      return null;
+    if (provider == MomoProvider.unknown || body.length > 4096) return null;
+    final originalBody = body;
+    if (provider == MomoProvider.mtn && _mtnId.hasMatch(body)) {
+      body = body.replaceFirst(_mtnPromo, '');
+    }
+    if (_unsafe.hasMatch(body) || _notCompleted.hasMatch(body)) return null;
 
     // Ignore footer text containing the remaining balance or fee when identifying direction.
     final cutoff = RegExp(
@@ -116,7 +143,7 @@ class SmsParserService {
           : 0,
       merchant: _extractMerchant(transactionText, type),
       provider: provider,
-      rawSms: body,
+      rawSms: originalBody,
       timestamp: timestamp ?? DateTime.now(),
     );
   }
@@ -164,7 +191,7 @@ class SmsParserService {
       caseSensitive: false,
     ).hasMatch(body)) return 0;
     final matches = RegExp(
-      r'(?:^|[.;]\s*|\n\s*)\s*(?:transaction\s+fee|fee|charge|you were charged)\s*'
+      r'(?:^|[.;]\s*|\n\s*)\s*(?:transaction\s+fee|fee(?:\s+charged)?|charge|you were charged)\s*'
       r'(?:[:=]\s*|is\s+)?' + '$_currency\\s*' + _number,
       caseSensitive: false,
     ).allMatches(body.substring(footerStart)).toList();
